@@ -131,6 +131,11 @@ typedef struct cw_boxscore_struct {
 /*
  * Create a boxscore from the game 'game'
  */
+/*
+ * Compile a boxscore for 'game'.  Returns NULL, after printing a warning, if the game
+ * cannot be compiled reliably (for example, a missing date, or invalid records in a
+ * boxscore event file); callers should then omit the game from their output.
+ */
 CWBoxscore *cw_box_create(CWGame *game);
 
 /*

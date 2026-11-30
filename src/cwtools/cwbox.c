@@ -828,23 +828,17 @@ void cwbox_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   }
 
   boxscore = cw_box_create(game);
+  if (boxscore == NULL) {
+    return;
+  }
 
   if (!visitors) {
     fprintf(stderr, "WARNING: In game %s, could not find roster for visiting team.\n",
             game->game_id);
-    /* cw_box_cleanup(boxscore);
-    free(boxscore);
-    return;
-    */
   }
 
   if (!home) {
     fprintf(stderr, "WARNING: In game %s, could not find roster for home team.\n", game->game_id);
-    /*
-    cw_box_cleanup(boxscore);
-    free(boxscore);
-    return;
-    */
   }
 
   if (use_xml) {

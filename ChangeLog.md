@@ -14,6 +14,7 @@
   for the game.
 - Player IDs of baserunners, and of the pitcher and catcher charged with them, were held in
   fixed buffers characters, so a longer ID was truncated.
+- Made boxscore event file validation more strict (#3)
 
 # [0.11.0] - 2026-09-10
 

@@ -1415,6 +1415,12 @@ void cwgame_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   CWGameIterator *gameiter = cw_gameiter_create(game);
   CWBoxscore *box = cw_box_create(game);
 
+  if (box == NULL) {
+    cw_gameiter_cleanup(gameiter);
+    free(gameiter);
+    return;
+  }
+
   while (gameiter->event != NULL) {
     cw_gameiter_next(gameiter);
   }
