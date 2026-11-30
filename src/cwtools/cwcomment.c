@@ -27,6 +27,7 @@
 #include <ctype.h>
 
 #include "cwlib/chadwick.h"
+#include "buffer.h"
 
 /*************************************************************************
  * Global variables for command-line options
@@ -50,32 +51,33 @@ int print_header = 0;
 /*
  * typedef to declare the pointer-to-function type
  */
-typedef int (*field_func)(char *, CWGameIterator *, int beginning, CWComment *);
+typedef int (*field_func)(CWBuffer *, CWGameIterator *, int beginning, CWComment *);
 
 /*
  * preprocessor directive for conveniently declaring function signature
  */
 
 #define DECLARE_FIELDFUNC(funcname)                                                               \
-  int funcname(char *buffer, CWGameIterator *gameiter, int beginning, CWComment *comment)
+  int funcname(CWBuffer *buffer, CWGameIterator *gameiter, int beginning, CWComment *comment)
 
 /* Field 0 */
 DECLARE_FIELDFUNC(cwcomment_game_id)
 {
-  return sprintf(buffer, (ascii) ? "\"%s\"" : "%-12s", gameiter->game->game_id);
+  return cw_buffer_emit_string(buffer, gameiter->game->game_id, 12);
 }
 
 /* Field 1 */
 DECLARE_FIELDFUNC(cwcomment_event_number)
 {
   if (beginning) {
-    return sprintf(buffer, (ascii) ? "%d" : "%3d", 0);
+    return cw_buffer_emit_int(buffer, 0, 3);
   }
   else {
-    return sprintf(buffer, (ascii) ? "%d" : "%3d",
-                   (!strcmp(gameiter->event->event_text, "NP"))
-                     ? gameiter->state->event_count
-                     : gameiter->state->event_count + 1);
+    return cw_buffer_emit_int(buffer,
+                              (!strcmp(gameiter->event->event_text, "NP"))
+                                ? gameiter->state->event_count
+                                : gameiter->state->event_count + 1,
+                              3);
   }
 }
 
@@ -85,26 +87,24 @@ DECLARE_FIELDFUNC(cwcomment_comment)
   int chars = 0;
   CWComment *com;
 
+  cw_buffer_begin_field(buffer);
   if (ascii) {
-    chars += sprintf(buffer, "\"");
-    buffer += 1;
+    chars += cw_buffer_emit(buffer, "\"");
   }
 
   for (com = comment; com; com = com->next) {
     if (com != comment) {
-      chars += sprintf(buffer, " ");
-      buffer += 1;
+      chars += cw_buffer_emit(buffer, " ");
     }
-    chars += sprintf(buffer, "%s", com->text);
-    buffer += strlen(com->text);
+    chars += cw_buffer_emit(buffer, "%s", com->text);
     if (com->ejection.person_id || com->umpchange.person_id) {
       break;
     }
   }
   if (ascii) {
-    chars += sprintf(buffer, "\"");
-    buffer += 1;
+    chars += cw_buffer_emit(buffer, "\"");
   }
+  cw_buffer_end_field(buffer);
 
   return chars;
 }
@@ -112,48 +112,50 @@ DECLARE_FIELDFUNC(cwcomment_comment)
 /* Field 3 */
 DECLARE_FIELDFUNC(cwcomment_eject_person_id)
 {
-  return sprintf(buffer, "\"%s\"",
-                 (comment->ejection.person_id) ? (comment->ejection.person_id) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->ejection.person_id) ? (comment->ejection.person_id) : "");
 }
 
 /* Field 4 */
 DECLARE_FIELDFUNC(cwcomment_eject_person_role_cd)
 {
-  return sprintf(buffer, "\"%s\"",
-                 (comment->ejection.person_role) ? (comment->ejection.person_role) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->ejection.person_role) ? (comment->ejection.person_role) : "");
 }
 
 /* Field 5 */
 DECLARE_FIELDFUNC(cwcomment_eject_umpire_id)
 {
-  return sprintf(buffer, "\"%s\"",
-                 (comment->ejection.umpire_id) ? (comment->ejection.umpire_id) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->ejection.umpire_id) ? (comment->ejection.umpire_id) : "");
 }
 
 /* Field 6 */
 DECLARE_FIELDFUNC(cwcomment_eject_reason)
 {
-  return sprintf(buffer, "\"%s\"", (comment->ejection.reason) ? (comment->ejection.reason) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->ejection.reason) ? (comment->ejection.reason) : "");
 }
 
 /* Field 7 */
 DECLARE_FIELDFUNC(cwcomment_umpchange_inning)
 {
-  return sprintf(buffer, "%s", (comment->umpchange.inning) ? (comment->umpchange.inning) : "");
+  return cw_buffer_emit(buffer, "%s",
+                        (comment->umpchange.inning) ? (comment->umpchange.inning) : "");
 }
 
 /* Field 8 */
 DECLARE_FIELDFUNC(cwcomment_umpchange_position)
 {
-  return sprintf(buffer, "\"%s\"",
-                 (comment->umpchange.position) ? (comment->umpchange.position) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->umpchange.position) ? (comment->umpchange.position) : "");
 }
 
 /* Field 9 */
 DECLARE_FIELDFUNC(cwcomment_umpchange_person_id)
 {
-  return sprintf(buffer, "\"%s\"",
-                 (comment->umpchange.person_id) ? (comment->umpchange.person_id) : "");
+  return cw_buffer_emit(buffer, "\"%s\"",
+                        (comment->umpchange.person_id) ? (comment->umpchange.person_id) : "");
 }
 
 /*
@@ -180,28 +182,24 @@ static field_struct field_data[] = {
 
 void cwcomment_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
 {
-  char *buf;
+  CWBuffer buf;
   char output_line[4096];
-  int i, comma;
+  int i;
   CWGameIterator *gameiter = cw_gameiter_create(game);
   CWComment *comment = NULL;
 
   if (gameiter->game->first_comment != NULL) {
     comment = gameiter->game->first_comment;
     while (comment) {
-      comma = 0;
-      strcpy(output_line, "");
-      buf = output_line;
+      cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
       for (i = 0; i <= max_field; i++) {
         if (fields[i]) {
-          if (ascii && comma) {
-            *(buf++) = ',';
-          }
-          else {
-            comma = 1;
-          }
-          buf += (*field_data[i].f)(buf, gameiter, 1, comment);
+          (*field_data[i].f)(&buf, gameiter, 1, comment);
         }
+      }
+      if (buf.truncated) {
+        fprintf(stderr, "Error: output buffer truncated for game %s\n", game->game_id);
+        exit(1);
       }
       printf("%s\n", output_line);
       if (comment->ejection.person_id || comment->umpchange.person_id) {
@@ -221,19 +219,15 @@ void cwcomment_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   while (gameiter->event != NULL) {
     comment = gameiter->event->first_comment;
     while (comment) {
-      comma = 0;
-      strcpy(output_line, "");
-      buf = output_line;
+      cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
       for (i = 0; i <= max_field; i++) {
         if (fields[i]) {
-          if (ascii && comma) {
-            *(buf++) = ',';
-          }
-          else {
-            comma = 1;
-          }
-          buf += (*field_data[i].f)(buf, gameiter, 0, comment);
+          (*field_data[i].f)(&buf, gameiter, 0, comment);
         }
+      }
+      if (buf.truncated) {
+        fprintf(stderr, "Error: output buffer truncated for game %s\n", game->game_id);
+        exit(1);
       }
       printf("%s\n", output_line);
       if (comment->ejection.person_id || comment->umpchange.person_id) {
@@ -318,28 +312,27 @@ void (*cwtools_print_welcome_message)(char *) = cwcomment_print_welcome_message;
 
 void cwcomment_initialize(void)
 {
-  int i, comma = 0;
+  int i;
   char output_line[4096];
-  char *buf;
+  CWBuffer buf;
 
   if (!ascii || !print_header) {
     return;
   }
 
-  strcpy(output_line, "");
-  buf = output_line;
+  cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
 
   for (i = 0; i <= max_field; i++) {
     if (fields[i]) {
-      if (ascii && comma) {
-        *(buf++) = ',';
-      }
-      else {
-        comma = 1;
-      }
-      buf += sprintf(buf, "\"%s\"", field_data[i].header);
+      cw_buffer_emit(&buf, "\"%s\"", field_data[i].header);
     }
   }
+
+  if (buf.truncated) {
+    fprintf(stderr, "Error: output buffer truncated while generating header\n");
+    exit(1);
+  }
+
   printf("%s", output_line);
   printf("\n");
 }

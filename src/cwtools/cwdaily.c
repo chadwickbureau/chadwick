@@ -27,6 +27,7 @@
 #include <ctype.h>
 
 #include "cwlib/chadwick.h"
+#include "buffer.h"
 
 /*************************************************************************
  * Global variables for command-line options
@@ -51,20 +52,20 @@ int print_header = 0;
 /* Auxiliary function: negative numbers in the boxscore structure
  * correspond to nulls, which should be rendered as blanks in output.
  */
-int cwdaily_print_integer_or_null(char *buffer, int value)
+int cwdaily_print_integer_or_null(CWBuffer *buffer, int value)
 {
   if (value >= 0) {
-    return sprintf(buffer, "%d", value);
+    return cw_buffer_emit(buffer, "%d", value);
   }
   else {
-    return sprintf(buffer, "%s", "");
+    return cw_buffer_emit(buffer, "%s", "");
   }
 }
 
 /*
  * typedef to declare the pointer-to-function type
  */
-typedef int (*field_func)(char *, CWGameIterator *, CWBoxscore *, int, int, int, CWBoxPlayer *,
+typedef int (*field_func)(CWBuffer *, CWGameIterator *, CWBoxscore *, int, int, int, CWBoxPlayer *,
                           CWRoster *, CWRoster *);
 
 /*
@@ -81,29 +82,30 @@ typedef struct field_struct {
  */
 
 #define DECLARE_FIELDFUNC(funcname)                                                               \
-  int funcname(char *buffer, CWGameIterator *gameiter, CWBoxscore *box, int team, int slot,       \
+  int funcname(CWBuffer *buffer, CWGameIterator *gameiter, CWBoxscore *box, int team, int slot,   \
                int seq, CWBoxPlayer *player, CWRoster *visitors, CWRoster *home)
 
 /* Field 0 */
 DECLARE_FIELDFUNC(cwdaily_game_id)
 {
-  return sprintf(buffer, (ascii) ? "\"%s\"" : "%-12s", gameiter->game->game_id);
+  return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-12s", gameiter->game->game_id);
 }
 
 /* Field 1 */
 DECLARE_FIELDFUNC(cwdaily_date)
 {
   char *date = cw_game_info_lookup(gameiter->game, "date");
-  return sprintf(buffer, (ascii) ? "\"%c%c%c%c%c%c%c%c\"" : "%c%c%c%c%c%c%c%c", date[0], date[1],
-                 date[2], date[3], date[5], date[6], date[8], date[9]);
+  return cw_buffer_emit(buffer, (ascii) ? "\"%c%c%c%c%c%c%c%c\"" : "%c%c%c%c%c%c%c%c", date[0],
+                        date[1], date[2], date[3], date[5], date[6], date[8], date[9]);
 }
 
 /* Field 2 */
 DECLARE_FIELDFUNC(cwdaily_number)
 {
   char *tmp;
-  return sprintf(buffer, (ascii) ? "%d" : "%5d",
-                 (tmp = cw_game_info_lookup(gameiter->game, "number")) ? cw_atoi(tmp, NULL) : 0);
+  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
+                        (tmp = cw_game_info_lookup(gameiter->game, "number")) ? cw_atoi(tmp, NULL)
+                                                                              : 0);
 }
 
 /* Field 3 */
@@ -112,60 +114,60 @@ DECLARE_FIELDFUNC(cwdaily_app_date)
   /* The appearance date differs from the game date in the case of
    * games which are suspended and then resumed.
    */
-  return sprintf(buffer, "\"%s\"", player->date);
+  return cw_buffer_emit(buffer, "\"%s\"", player->date);
 }
 
 DECLARE_FIELDFUNC(cwdaily_team_id)
 {
   char *tmp;
   if (team == 0) {
-    return sprintf(buffer, (ascii) ? "\"%s\"" : "%-3s",
-                   (tmp = cw_game_info_lookup(gameiter->game, "visteam")) ? tmp : "");
+    return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-3s",
+                          (tmp = cw_game_info_lookup(gameiter->game, "visteam")) ? tmp : "");
   }
   else {
-    return sprintf(buffer, (ascii) ? "\"%s\"" : "%-3s",
-                   (tmp = cw_game_info_lookup(gameiter->game, "hometeam")) ? tmp : "");
+    return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-3s",
+                          (tmp = cw_game_info_lookup(gameiter->game, "hometeam")) ? tmp : "");
   }
 }
 
 DECLARE_FIELDFUNC(cwdaily_player_id)
 {
-  return sprintf(buffer, "\"%s\"", player->player_id);
+  return cw_buffer_emit(buffer, "\"%s\"", player->player_id);
 }
 
 DECLARE_FIELDFUNC(cwdaily_player_slot)
 {
-  return sprintf(buffer, "%d", (slot < 10) ? slot : 0);
+  return cw_buffer_emit(buffer, "%d", (slot < 10) ? slot : 0);
 }
 
 DECLARE_FIELDFUNC(cwdaily_player_seq)
 {
-  return sprintf(buffer, "%d", seq);
+  return cw_buffer_emit(buffer, "%d", seq);
 }
 
 DECLARE_FIELDFUNC(cwdaily_home_fl)
 {
-  return sprintf(buffer, "%d", team == 1);
+  return cw_buffer_emit(buffer, "%d", team == 1);
 }
 
 DECLARE_FIELDFUNC(cwdaily_opponent_id)
 {
   char *tmp;
   if (team == 1) {
-    return sprintf(buffer, (ascii) ? "\"%s\"" : "%-3s",
-                   (tmp = cw_game_info_lookup(gameiter->game, "visteam")) ? tmp : "");
+    return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-3s",
+                          (tmp = cw_game_info_lookup(gameiter->game, "visteam")) ? tmp : "");
   }
   else {
-    return sprintf(buffer, (ascii) ? "\"%s\"" : "%-3s",
-                   (tmp = cw_game_info_lookup(gameiter->game, "hometeam")) ? tmp : "");
+    return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-3s",
+                          (tmp = cw_game_info_lookup(gameiter->game, "hometeam")) ? tmp : "");
   }
 }
 
 DECLARE_FIELDFUNC(cwdaily_site)
 {
   char *tmp;
-  return sprintf(buffer, (ascii) ? "\"%s\"" : "%-5s",
-                 (tmp = cw_game_info_lookup(gameiter->game, "site")) ? tmp : "");
+  return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-5s",
+                        (tmp = cw_game_info_lookup(gameiter->game, "site")) ? tmp : "");
 }
 
 #define DECLARE_BATTING_CATEGORY(funcname, cat)                                                   \
@@ -210,31 +212,31 @@ DECLARE_FIELDFUNC(cwdaily_B_G_DH)
 
   for (i = 0; i < player->num_positions; i++) {
     if (player->positions[i] == 10) {
-      return sprintf(buffer, "1");
+      return cw_buffer_emit(buffer, "1");
     }
   }
-  return sprintf(buffer, "0");
+  return cw_buffer_emit(buffer, "0");
 }
 
 DECLARE_FIELDFUNC(cwdaily_B_G_PH)
 {
   if (player->ph_inn > 0) {
-    return sprintf(buffer, "1");
+    return cw_buffer_emit(buffer, "1");
   }
-  return sprintf(buffer, "0");
+  return cw_buffer_emit(buffer, "0");
 }
 
 DECLARE_FIELDFUNC(cwdaily_B_G_PR)
 {
   if (player->pr_inn > 0) {
-    return sprintf(buffer, "1");
+    return cw_buffer_emit(buffer, "1");
   }
-  return sprintf(buffer, "0");
+  return cw_buffer_emit(buffer, "0");
 }
 
 DECLARE_FIELDFUNC(cwdaily_P_G)
 {
-  return sprintf(buffer, "%d", (player->fielding[1] != NULL) ? 1 : 0);
+  return cw_buffer_emit(buffer, "%d", (player->fielding[1] != NULL) ? 1 : 0);
 }
 
 /*
@@ -391,14 +393,14 @@ DECLARE_FIELDFUNC(cwdaily_P_STRIKE)
       return cwdaily_print_integer_or_null(buffer, player->fielding[pos]->cat);                   \
     }                                                                                             \
     else {                                                                                        \
-      return sprintf(buffer, "0");                                                                \
+      return cw_buffer_emit(buffer, "0");                                                         \
     }                                                                                             \
   }
 
 #define DECLARE_FIELDING_STARTER(funcname, pos)                                                   \
   DECLARE_FIELDFUNC(funcname)                                                                     \
   {                                                                                               \
-    return sprintf(buffer, "%d", (player->start_position == pos) ? 1 : 0);                        \
+    return cw_buffer_emit(buffer, "%d", (player->start_position == pos) ? 1 : 0);                 \
   }
 
 #define DECLARE_FIELDING_TC(funcname, pos)                                                        \
@@ -416,7 +418,7 @@ DECLARE_FIELDFUNC(cwdaily_P_STRIKE)
       }                                                                                           \
     }                                                                                             \
     else {                                                                                        \
-      return sprintf(buffer, "0");                                                                \
+      return cw_buffer_emit(buffer, "0");                                                         \
     }                                                                                             \
   }
 
@@ -668,9 +670,9 @@ static field_struct field_data[] = {
 
 void cwdaily_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
 {
-  char *buf;
+  CWBuffer buf;
   char output_line[4096];
-  int i, j, t, seq, comma;
+  int i, j, t, seq;
   CWGameIterator *gameiter = cw_gameiter_create(game);
   CWBoxscore *box = cw_box_create(game);
   CWBoxPlayer *player;
@@ -685,19 +687,15 @@ void cwdaily_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
       player = cw_box_get_starter(box, t, j % 10);
       seq = 1;
       while (player != NULL) {
-        strcpy(output_line, "");
-        buf = output_line;
-        comma = 0;
+        cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
         for (i = 0; i <= max_field; i++) {
           if (fields[i]) {
-            if (ascii && comma) {
-              *(buf++) = ',';
-            }
-            else {
-              comma = 1;
-            }
-            buf += (*field_data[i].f)(buf, gameiter, box, t, j, seq, player, visitors, home);
+            (*field_data[i].f)(&buf, gameiter, box, t, j, seq, player, visitors, home);
           }
+        }
+        if (buf.truncated) {
+          fprintf(stderr, "Error: output buffer truncated for game %s\n", game->game_id);
+          exit(1);
         }
         printf("%s\n", output_line);
         player = player->next;
@@ -773,27 +771,25 @@ void (*cwtools_print_welcome_message)(char *) = cwdaily_print_welcome_message;
 
 void cwdaily_initialize(void)
 {
-  int i, comma = 0;
+  int i;
   char output_line[4096];
-  char *buf;
+  CWBuffer buf;
 
   if (!ascii || !print_header) {
     return;
   }
 
-  strcpy(output_line, "");
-  buf = output_line;
+  cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
 
   for (i = 0; i <= max_field; i++) {
     if (fields[i]) {
-      if (ascii && comma) {
-        *(buf++) = ',';
-      }
-      else {
-        comma = 1;
-      }
-      buf += sprintf(buf, "\"%s\"", field_data[i].header);
+      cw_buffer_emit(&buf, "\"%s\"", field_data[i].header);
     }
+  }
+
+  if (buf.truncated) {
+    fprintf(stderr, "Error: output buffer truncated while generating header\n");
+    exit(1);
   }
 
   printf("%s", output_line);
