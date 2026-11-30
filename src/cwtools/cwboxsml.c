@@ -116,14 +116,31 @@ static void cwbox_player_stats_offensive(XMLNode *parent, CWBoxPlayer *player)
 }
 
 /*
- * Creates a <stats-baseball-defensive> element for the player
+ * Writes the attributes of a <stats-baseball-defensive> element.
+ * A negative 'pb' or 'xi' omits that attribute (catchers only).
+ */
+static void cwbox_stats_defensive_attributes(XMLNode *node, int outs, int po, int a, int e, int dp,
+                                             int tp, int pb, int xi)
+{
+  if (outs > 0) {
+    xml_node_attribute_fmt(node, "innings-played", "%d.%d", outs / 3, outs % 3);
+  }
+  xml_node_attribute_posint(node, "putouts", po);
+  xml_node_attribute_posint(node, "assists", a);
+  xml_node_attribute_posint(node, "errors", e);
+  xml_node_attribute_posint(node, "double-plays", dp);
+  xml_node_attribute_posint(node, "triple-plays", tp);
+  xml_node_attribute_posint(node, "errors-passed-ball", pb);
+  xml_node_attribute_posint(node, "errors-catchers-interference", xi);
+}
+
+/*
+ * Creates <stats-baseball-defensive> elements for the player
  */
 static void cwbox_player_stats_defensive(XMLNode *parent, CWBoxPlayer *player)
 {
   XMLNode *node = NULL;
   int pos, outs = 0, po = 0, a = 0, e = 0, dp = 0, tp = 0, pb = 0, xi = 0;
-
-  node = xml_node_open(parent, "stats-baseball-defensive");
 
   for (pos = 1; pos < 10; pos++) {
     if (player->fielding[pos] == NULL) {
@@ -143,16 +160,21 @@ static void cwbox_player_stats_defensive(XMLNode *parent, CWBoxPlayer *player)
     }
   }
 
-  if (outs > 0) {
-    xml_node_attribute_fmt(node, "innings-played", "%d.%d", outs / 3, outs % 3);
+  node = xml_node_open(parent, "stats-baseball-defensive");
+  cwbox_stats_defensive_attributes(node, outs, po, a, e, dp, tp, pb, xi);
+
+  for (pos = 1; pos < 10; pos++) {
+    CWBoxFielding *f = player->fielding[pos];
+
+    if (f == NULL) {
+      continue;
+    }
+
+    node = xml_node_open(parent, "stats-baseball-defensive");
+    xml_node_attribute_int(node, "position-scope", pos);
+    cwbox_stats_defensive_attributes(node, f->outs, f->po, f->a, f->e, f->dp, f->tp,
+                                     (pos == 2) ? f->pb : -1, (pos == 2) ? f->xi : -1);
   }
-  xml_node_attribute_posint(node, "putouts", po);
-  xml_node_attribute_posint(node, "assists", a);
-  xml_node_attribute_posint(node, "errors", e);
-  xml_node_attribute_posint(node, "double-plays", dp);
-  xml_node_attribute_posint(node, "triple-plays", tp);
-  xml_node_attribute_posint(node, "errors-passed-ball", pb);
-  xml_node_attribute_posint(node, "errors-catchers-interference", xi);
 }
 
 /*

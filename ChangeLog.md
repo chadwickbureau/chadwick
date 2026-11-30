@@ -7,6 +7,7 @@
   as in `PO3(E5/OBS)` or `CS2(2E4/OBS)`, are accepted.
 - A play marked both as a double play and as a triple play, as in `/GDP/TP`,
   is credited as a GDP to the batter but a TP to the defense.
+- `cwbox -S` reports each player's fielding statistics by position. (#1)
 
 ## Fixed
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared
