@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef struct cw_buffer {
   char *current;
@@ -116,12 +117,38 @@ static inline void cw_buffer_end_field(CWBuffer *buf)
 
 static inline int cw_buffer_emit_string(CWBuffer *buf, const char *s, int width)
 {
+  if (s == NULL) {
+    s = "";
+  }
+  size_t len = strlen(s);
+  size_t pad = (!buf->use_delimiter && (size_t) width > len) ? (size_t) width - len : 0;
+  size_t need = len + pad + (buf->use_delimiter ? 2 : 0) + 1 +
+                (buf->use_delimiter && buf->need_sep && !buf->field_open);
+  if ((size_t) (buf->end - buf->current) < need) {
+    return buf->use_delimiter ? cw_buffer_emit(buf, "\"%s\"", s)
+                              : cw_buffer_emit(buf, "%-*s", width, s);
+  }
+  if (buf->use_delimiter && buf->need_sep && !buf->field_open) {
+    *buf->current++ = buf->delimiter;
+  }
+  if (!buf->field_open) {
+    buf->need_sep = 1;
+  }
+  char *start = buf->current;
   if (buf->use_delimiter) {
-    return cw_buffer_emit(buf, "\"%s\"", s ? s : "");
+    *buf->current++ = '"';
+  }
+  memcpy(buf->current, s, len);
+  buf->current += len;
+  if (buf->use_delimiter) {
+    *buf->current++ = '"';
   }
   else {
-    return cw_buffer_emit(buf, "%-*s", width, s ? s : "");
+    memset(buf->current, ' ', pad);
+    buf->current += pad;
   }
+  *buf->current = '\0';
+  return (int) (buf->current - start);
 }
 
 static inline int cw_buffer_emit_string_rjust(CWBuffer *buf, const char *s, int width)
@@ -161,12 +188,36 @@ static inline int cw_buffer_emit_char_rjust(CWBuffer *buf, char c, int width)
 
 static inline int cw_buffer_emit_int(CWBuffer *buf, int value, int width)
 {
-  if (buf->use_delimiter || width == 0) {
-    return cw_buffer_emit(buf, "%d", value);
+  if ((buf->end - buf->current) < 40) {
+    return (buf->use_delimiter || width == 0) ? cw_buffer_emit(buf, "%d", value)
+                                              : cw_buffer_emit(buf, "%*d", width, value);
   }
-  else {
-    return cw_buffer_emit(buf, "%*d", width, value);
+  if (buf->use_delimiter && buf->need_sep && !buf->field_open) {
+    *buf->current++ = buf->delimiter;
   }
+  if (!buf->field_open) {
+    buf->need_sep = 1;
+  }
+  char tmp[12];
+  int n = 0;
+  unsigned u = value < 0 ? 0u - (unsigned) value : (unsigned) value;
+  do {
+    tmp[n++] = '0' + u % 10;
+    u /= 10;
+  } while (u);
+  if (value < 0) {
+    tmp[n++] = '-';
+  }
+  int pad = (!buf->use_delimiter && width > n) ? width - n : 0;
+  char *start = buf->current;
+  while (pad--) {
+    *buf->current++ = ' ';
+  }
+  while (n) {
+    *buf->current++ = tmp[--n];
+  }
+  *buf->current = '\0';
+  return (int) (buf->current - start);
 }
 
 static inline int cw_buffer_emit_flag(CWBuffer *buf, int flag)
