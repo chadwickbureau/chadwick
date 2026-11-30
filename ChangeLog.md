@@ -12,6 +12,8 @@
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared
   on each of his lineup stints, so summing his stats would lead to double-counting his pitching
   for the game.
+- Player IDs of baserunners, and of the pitcher and catcher charged with them, were held in
+  fixed buffers characters, so a longer ID was truncated.
 
 # [0.11.0] - 2026-09-10
 

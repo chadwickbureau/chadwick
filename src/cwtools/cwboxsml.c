@@ -913,7 +913,8 @@ static void cwbox_action_baseball_play(XMLNode *parent, CWGameIterator *gameiter
   }
 
   if (cw_gamestate_base_occupied(gameiter->state, 1)) {
-    xml_node_attribute_fmt(node, "runner-on-first-idref", "p.%s", gameiter->state->runners[1]);
+    xml_node_attribute_fmt(node, "runner-on-first-idref", "p.%s",
+                           gameiter->state->runners[1].runner);
     if (gameiter->event_data->advance[1] >= 1 && gameiter->event_data->advance[1] <= 3) {
       xml_node_attribute_int(node, "runner-on-first-advance", gameiter->event_data->advance[1]);
     }
@@ -926,7 +927,8 @@ static void cwbox_action_baseball_play(XMLNode *parent, CWGameIterator *gameiter
     }
   }
   if (cw_gamestate_base_occupied(gameiter->state, 2)) {
-    xml_node_attribute_fmt(node, "runner-on-second-idref", "p.%s", gameiter->state->runners[2]);
+    xml_node_attribute_fmt(node, "runner-on-second-idref", "p.%s",
+                           gameiter->state->runners[2].runner);
     if (gameiter->event_data->advance[2] >= 1 && gameiter->event_data->advance[2] <= 3) {
       xml_node_attribute_int(node, "runner-on-second-advance", gameiter->event_data->advance[2]);
     }

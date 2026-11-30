@@ -35,6 +35,23 @@
  * other data tracked on them.
  ***********************************************************************/
 
+/*
+ * Replaces the string owned at *dest with a copy of src (an empty string
+ * if src is NULL).  src may alias *dest.
+ */
+static void cw_gamestate_set_string(char **dest, const char *src)
+{
+  char *copy;
+
+  if (src == NULL) {
+    src = "";
+  }
+  copy = (char *) malloc(strlen(src) + 1);
+  strcpy(copy, src);
+  free(*dest);
+  *dest = copy;
+}
+
 int cw_gamestate_base_occupied(CWGameState *state, int base)
 {
   return strcmp(state->runners[base].runner, "");
@@ -49,9 +66,11 @@ int cw_gamestate_base_occupied(CWGameState *state, int base)
  */
 static void cw_gamestate_place_runner(CWGameState *state, int base, char *runner)
 {
-  CW_STRLCPY(state->runners[base].runner, runner);
-  CW_STRLCPY(state->runners[base].pitcher, state->fielders[1][1 - state->batting_team]);
-  CW_STRLCPY(state->runners[base].catcher, state->fielders[2][1 - state->batting_team]);
+  cw_gamestate_set_string(&state->runners[base].runner, runner);
+  cw_gamestate_set_string(&state->runners[base].pitcher,
+                          state->fielders[1][1 - state->batting_team]);
+  cw_gamestate_set_string(&state->runners[base].catcher,
+                          state->fielders[2][1 - state->batting_team]);
   state->runners[base].is_auto = 1;
   state->num_auto_runners[state->batting_team]++;
 }
@@ -62,15 +81,17 @@ static void cw_gamestate_place_runner(CWGameState *state, int base, char *runner
  */
 static void cw_gamestate_place_batter(CWGameState *state, char *batter, int event_type)
 {
-  CW_STRLCPY(state->runners[0].runner, batter);
+  cw_gamestate_set_string(&state->runners[0].runner, batter);
   if ((event_type == CW_EVENT_WALK || event_type == CW_EVENT_INTENTIONALWALK) &&
       state->walk_pitcher) {
-    strcpy(state->runners[0].pitcher, state->walk_pitcher);
+    cw_gamestate_set_string(&state->runners[0].pitcher, state->walk_pitcher);
   }
   else {
-    CW_STRLCPY(state->runners[0].pitcher, state->fielders[DWARE_POS_P][1 - state->batting_team]);
+    cw_gamestate_set_string(&state->runners[0].pitcher,
+                            state->fielders[DWARE_POS_P][1 - state->batting_team]);
   }
-  CW_STRLCPY(state->runners[0].catcher, state->fielders[DWARE_POS_C][1 - state->batting_team]);
+  cw_gamestate_set_string(&state->runners[0].catcher,
+                          state->fielders[DWARE_POS_C][1 - state->batting_team]);
   state->runners[0].src_event = state->event_count;
   state->runners[0].is_auto = 0;
 }
@@ -81,14 +102,14 @@ static void cw_gamestate_place_batter(CWGameState *state, char *batter, int even
  */
 static void cw_gamestate_replace_runner(CWGameState *state, int base, char *runner)
 {
-  CW_STRLCPY(state->runners[base].runner, runner);
+  cw_gamestate_set_string(&state->runners[base].runner, runner);
 }
 
 static void cw_gamestate_move_runner(CWGameState *state, int src, int dest)
 {
-  strcpy(state->runners[dest].runner, state->runners[src].runner);
-  strcpy(state->runners[dest].pitcher, state->runners[src].pitcher);
-  strcpy(state->runners[dest].catcher, state->runners[src].catcher);
+  cw_gamestate_set_string(&state->runners[dest].runner, state->runners[src].runner);
+  cw_gamestate_set_string(&state->runners[dest].pitcher, state->runners[src].pitcher);
+  cw_gamestate_set_string(&state->runners[dest].catcher, state->runners[src].catcher);
   state->runners[dest].src_event = state->runners[src].src_event;
   state->runners[dest].is_auto = state->runners[src].is_auto;
   state->runners[src].is_auto = 0;
@@ -109,22 +130,22 @@ static void cw_gamestate_reassign_responsibility(CWGameState *state, int base)
   for (b = base - 1; b > 0; b--) {
     if (cw_gamestate_base_occupied(state, b)) {
       cw_gamestate_reassign_responsibility(state, b);
-      strcpy(state->runners[b].pitcher, state->runners[base].pitcher);
-      strcpy(state->runners[b].catcher, state->runners[base].catcher);
+      cw_gamestate_set_string(&state->runners[b].pitcher, state->runners[base].pitcher);
+      cw_gamestate_set_string(&state->runners[b].catcher, state->runners[base].catcher);
       state->runners[b].is_auto = state->runners[base].is_auto;
       return;
     }
   }
-  strcpy(state->runners[0].pitcher, state->runners[base].pitcher);
-  strcpy(state->runners[0].catcher, state->runners[base].catcher);
+  cw_gamestate_set_string(&state->runners[0].pitcher, state->runners[base].pitcher);
+  cw_gamestate_set_string(&state->runners[0].catcher, state->runners[base].catcher);
   state->runners[0].is_auto = state->runners[base].is_auto;
 }
 
 static void cw_gamestate_clear_runner(CWGameState *state, int base)
 {
-  strcpy(state->runners[base].runner, "");
-  strcpy(state->runners[base].pitcher, "");
-  strcpy(state->runners[base].catcher, "");
+  cw_gamestate_set_string(&state->runners[base].runner, "");
+  cw_gamestate_set_string(&state->runners[base].pitcher, "");
+  cw_gamestate_set_string(&state->runners[base].catcher, "");
   state->runners[base].src_event = 0;
   state->runners[base].is_auto = 0;
 }
@@ -142,9 +163,9 @@ static void cw_gamestate_copy_runners(CWGameState *dest, CWGameState *src)
   int i;
 
   for (i = DWARE_BASE_BATTER; i <= DWARE_BASE_THIRD; i++) {
-    strcpy(dest->runners[i].runner, src->runners[i].runner);
-    strcpy(dest->runners[i].pitcher, src->runners[i].pitcher);
-    strcpy(dest->runners[i].catcher, src->runners[i].catcher);
+    XCOPY(dest->runners[i].runner, src->runners[i].runner)
+    XCOPY(dest->runners[i].pitcher, src->runners[i].pitcher)
+    XCOPY(dest->runners[i].catcher, src->runners[i].catcher)
     dest->runners[i].src_event = src->runners[i].src_event;
     dest->runners[i].is_auto = src->runners[i].is_auto;
   }
@@ -176,6 +197,13 @@ void cw_gamestate_initialize(CWGameState *state)
   state->is_new_pa = 1;
   state->ph_flag = 0;
 
+  /* The state may be uninitialized memory here, so null the runner strings
+   * before clearing the runners (which frees them). */
+  for (i = DWARE_BASE_BATTER; i <= DWARE_BASE_THIRD; i++) {
+    state->runners[i].runner = NULL;
+    state->runners[i].pitcher = NULL;
+    state->runners[i].catcher = NULL;
+  }
   cw_gamestate_clear_all_runners(state);
 
   /* Make sure to set all these to null, so reset does not attempt
@@ -274,6 +302,12 @@ void cw_gamestate_cleanup(CWGameState *state)
 
   for (i = 0; i <= 3; i++) {
     XFREE(state->removed_for_pr[i])
+  }
+
+  for (i = DWARE_BASE_BATTER; i <= DWARE_BASE_THIRD; i++) {
+    XFREE(state->runners[i].runner)
+    XFREE(state->runners[i].pitcher)
+    XFREE(state->runners[i].catcher)
   }
 }
 
@@ -894,7 +928,8 @@ void cw_gameiter_next(CWGameIterator *gameiter)
   if (gameiter->event) {
     for (base = 1; base <= 3; base++) {
       if (gameiter->event->presadj[base] != NULL) {
-        CW_STRLCPY(gameiter->state->runners[base].pitcher, gameiter->event->presadj[base]);
+        cw_gamestate_set_string(&gameiter->state->runners[base].pitcher,
+                                gameiter->event->presadj[base]);
       }
     }
   }

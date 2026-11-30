@@ -36,8 +36,10 @@ typedef struct cw_game_state {
   int num_auto_runners[2];
   int is_leadoff, is_new_pa, ph_flag;
 
+  /* runner, pitcher and catcher are owned by the state and never NULL;
+   * an empty base has empty strings. */
   struct {
-    char runner[50], pitcher[50], catcher[50];
+    char *runner, *pitcher, *catcher;
     int src_event, is_auto;
   } runners[4];
 
