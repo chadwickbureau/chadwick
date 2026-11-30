@@ -143,9 +143,9 @@ static CWBoxPlayer *cw_box_player_create(char *player_id, char *name)
 
   CWBoxPlayer *player = (CWBoxPlayer *) malloc(sizeof(CWBoxPlayer));
   player->player_id = (char *) malloc(sizeof(char) * (strlen(player_id) + 1));
-  strcpy(player->player_id, player_id);
+  memcpy(player->player_id, player_id, strlen(player_id) + 1);
   player->name = (char *) malloc(sizeof(char) * (strlen(name) + 1));
-  strcpy(player->name, name);
+  memcpy(player->name, name, strlen(name) + 1);
   player->batting = cw_box_batting_create();
   player->num_positions = player->ph_inn = player->pr_inn = 0;
   player->start_position = -1;
@@ -174,9 +174,9 @@ static CWBoxPitcher *cw_box_pitcher_create(char *player_id, char *name)
 {
   CWBoxPitcher *pitcher = (CWBoxPitcher *) malloc(sizeof(CWBoxPitcher));
   pitcher->player_id = (char *) malloc(sizeof(char) * (strlen(player_id) + 1));
-  strcpy(pitcher->player_id, player_id);
+  memcpy(pitcher->player_id, player_id, strlen(player_id) + 1);
   pitcher->name = (char *) malloc(sizeof(char) * (strlen(name) + 1));
-  strcpy(pitcher->name, name);
+  memcpy(pitcher->name, name, strlen(name) + 1);
   pitcher->pitching = cw_box_pitching_create();
   pitcher->player = NULL;
   pitcher->prev = NULL;
@@ -207,8 +207,9 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
       }
 
       boxscore->slots[i][t] = cw_box_player_create(app->player_id, app->name);
-      sprintf(boxscore->slots[i][t]->date, "%c%c%c%c%c%c%c%c", date[0], date[1], date[2], date[3],
-              date[5], date[6], date[8], date[9]);
+      snprintf(boxscore->slots[i][t]->date, sizeof(boxscore->slots[i][t]->date),
+               "%c%c%c%c%c%c%c%c", date[0], date[1], date[2], date[3], date[5], date[6], date[8],
+               date[9]);
       boxscore->slots[i][t]->batting->g = 1;
       boxscore->slots[i][t]->num_positions++;
       boxscore->slots[i][t]->positions[0] = app->pos;
@@ -484,7 +485,7 @@ static CWBoxEvent *cw_box_add_event(CWBoxEvent **list, int inning, int half, int
     (*list)->pickoff = -1;
     (*list)->outs = -1;
     (*list)->mark = 0;
-    strcpy((*list)->location, "");
+    (*list)->location[0] = '\0';
     (*list)->prev = NULL;
     (*list)->next = NULL;
     return *list;
@@ -508,7 +509,7 @@ static CWBoxEvent *cw_box_add_event(CWBoxEvent **list, int inning, int half, int
     event->next->pickoff = -1;
     event->next->outs = -1;
     event->next->mark = 0;
-    strcpy(event->next->location, "");
+    event->next->location[0] = '\0';
     event->next->prev = event;
     event->next->next = NULL;
     return event->next;
@@ -685,7 +686,8 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
                                              res_pitcher->player_id);
         event->runners = cw_event_runs_on_play(gameiter->event_data);
         event->outs = gameiter->state->outs;
-        strcpy(event->location, gameiter->event_data->hit_location);
+        snprintf(event->location, sizeof(event->location), "%s",
+                 gameiter->event_data->hit_location);
         player->batting->hr++;
         res_pitcher->pitching->hr++;
         if (cw_event_rbi_on_play(event_data) == 4) {
@@ -1171,8 +1173,8 @@ void cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       }
       else {
         player = cw_box_player_create(stat->data[1], "");
-        sprintf(player->date, "%c%c%c%c%c%c%c%c", date[0], date[1], date[2], date[3], date[5],
-                date[6], date[8], date[9]);
+        snprintf(player->date, sizeof(player->date), "%c%c%c%c%c%c%c%c", date[0], date[1], date[2],
+                 date[3], date[5], date[6], date[8], date[9]);
         player->batting->g = 1;
         boxscore->slots[slot][team]->next = player;
         player->prev = boxscore->slots[slot][team];

@@ -93,7 +93,7 @@ void (*cwtools_print_help)(void) = cwbox_print_help;
 int cwbox_parse_command_line(int argc, char *argv[])
 {
   int i;
-  strcpy(year, "");
+  year[0] = '\0';
 
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "-a")) {
@@ -126,7 +126,8 @@ int cwbox_parse_command_line(int argc, char *argv[])
     }
     else if (!strcmp(argv[i], "-y")) {
       if (++i < argc) {
-        strncpy(year, argv[i], 5);
+        strncpy(year, argv[i], 4);
+        year[4] = '\0';
       }
     }
     else if (!strcmp(argv[i], "-D")) {
@@ -208,37 +209,31 @@ void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
     bio = cw_roster_player_find(roster, player->player_id);
   }
   if (bio) {
-    sprintf(name, "%s %c", bio->last_name, bio->first_name[0]);
+    snprintf(name, sizeof(name), "%s %c", bio->last_name, bio->first_name[0]);
   }
   else {
-    sprintf(name, "%s", player->name);
+    snprintf(name, sizeof(name), "%s", player->name);
   }
 
-  strcpy(posstr, "");
+  posstr[0] = '\0';
   for (pos = 0; pos < player->num_positions; pos++) {
-    if (strlen(posstr) > 0) {
-      strcat(posstr, "-");
-    }
-    strcat(posstr, positions[player->positions[pos]]);
+    size_t len = strlen(posstr);
+    snprintf(posstr + len, sizeof(posstr) - len, "%s%s", (len > 0) ? "-" : "",
+             positions[player->positions[pos]]);
   }
 
   if (strlen(posstr) <= 10) {
     if (strlen(posstr) + strlen(name) > 18) {
-      strncpy(outstr, name, 18 - strlen(posstr));
-      strcpy(outstr + 18 - strlen(posstr), ", ");
+      /* Truncate the name so that name, position fits in 18 characters */
+      snprintf(outstr, sizeof(outstr), "%.*s, %s", (int) (18 - strlen(posstr)), name, posstr);
     }
     else {
-      strcpy(outstr, name);
-      strcat(outstr, ", ");
+      snprintf(outstr, sizeof(outstr), "%s, %s", name, posstr);
     }
-    strcat(outstr, posstr);
   }
   else {
     /* When there are a lot of positions, can't do much sensibly... */
-    strcpy(outstr, name);
-    strcat(outstr, ", ");
-    strcat(outstr, positions[player->positions[0]]);
-    strcat(outstr, ",...");
+    snprintf(outstr, sizeof(outstr), "%s, %s,...", name, positions[player->positions[0]]);
   }
 
   if (player->batting->bi != -1) {
@@ -267,28 +262,28 @@ void cwbox_print_pitcher(CWGame *game, CWBoxPitcher *pitcher, CWRoster *roster, 
     bio = cw_roster_player_find(roster, pitcher->player_id);
   }
   if (bio) {
-    sprintf(name, "%s %c", bio->last_name, bio->first_name[0]);
+    snprintf(name, sizeof(name), "%s %c", bio->last_name, bio->first_name[0]);
   }
   else {
-    sprintf(name, "%s", pitcher->name);
+    snprintf(name, sizeof(name), "%s", pitcher->name);
   }
 
   if (cw_game_info_lookup(game, "wp") &&
       !strcmp(cw_game_info_lookup(game, "wp"), pitcher->player_id)) {
-    strcat(name, " (W)");
+    strncat(name, " (W)", sizeof(name) - strlen(name) - 1);
   }
   else if (cw_game_info_lookup(game, "lp") &&
            !strcmp(cw_game_info_lookup(game, "lp"), pitcher->player_id)) {
-    strcat(name, " (L)");
+    strncat(name, " (L)", sizeof(name) - strlen(name) - 1);
   }
   else if (cw_game_info_lookup(game, "save") &&
            !strcmp(cw_game_info_lookup(game, "save"), pitcher->player_id)) {
-    strcat(name, " (S)");
+    strncat(name, " (S)", sizeof(name) - strlen(name) - 1);
   }
 
   if (pitcher->pitching->xbinn > 0 && pitcher->pitching->xb > 0) {
     for (i = 0; i <= *note_count / 3; i++) {
-      strcat(name, markers[*note_count % 3]);
+      strncat(name, markers[*note_count % 3], sizeof(name) - strlen(name) - 1);
     }
     *note_count += 1;
   }

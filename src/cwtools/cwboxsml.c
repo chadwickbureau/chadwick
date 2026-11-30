@@ -788,7 +788,9 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
       char buffer[256];
       int i = 0;
       while (*c != '|') {
-        buffer[i++] = *c;
+        if (i < (int) sizeof(buffer) - 1) {
+          buffer[i++] = *c;
+        }
         c++;
       }
       buffer[i] = '\0';
@@ -804,7 +806,9 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
       char buffer[256];
       int i = 0;
       while (*c != '|') {
-        buffer[i++] = *c;
+        if (i < (int) sizeof(buffer) - 1) {
+          buffer[i++] = *c;
+        }
         c++;
       }
       buffer[i] = '\0';
@@ -820,7 +824,9 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
       char buffer[256];
       int i = 0;
       while (*c != '|' && *c != '}') {
-        buffer[i++] = *c;
+        if (i < (int) sizeof(buffer) - 1) {
+          buffer[i++] = *c;
+        }
         c++;
       }
       buffer[i] = '\0';
@@ -845,7 +851,9 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
       char buffer[256];
       int i = 0;
       while (*c != '|') {
-        buffer[i++] = *c;
+        if (i < (int) sizeof(buffer) - 1) {
+          buffer[i++] = *c;
+        }
         c++;
       }
       buffer[i] = '\0';
@@ -861,7 +869,9 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
       char buffer[256];
       int i = 0;
       while (*c != '}') {
-        buffer[i++] = *c;
+        if (i < (int) sizeof(buffer) - 1) {
+          buffer[i++] = *c;
+        }
         c++;
       }
       buffer[i] = '\0';
@@ -1356,11 +1366,11 @@ static void cwbox_sports_title(XMLNode *parent, CWGame *game, CWRoster *visitors
   strncpy(season, cw_game_info_lookup(game, "date"), 4);
   season[4] = '\0';
 
-  sprintf(buffer, "%s %s at %s %s, %c%c/%c%c/%s", (visitors) ? visitors->city : "",
-          (visitors) ? visitors->nickname : "", (home) ? home->city : "",
-          (home) ? home->nickname : "", cw_game_info_lookup(game, "date")[5],
-          cw_game_info_lookup(game, "date")[6], cw_game_info_lookup(game, "date")[8],
-          cw_game_info_lookup(game, "date")[9], season);
+  snprintf(buffer, sizeof(buffer), "%s %s at %s %s, %c%c/%c%c/%s",
+           (visitors) ? visitors->city : "", (visitors) ? visitors->nickname : "",
+           (home) ? home->city : "", (home) ? home->nickname : "",
+           cw_game_info_lookup(game, "date")[5], cw_game_info_lookup(game, "date")[6],
+           cw_game_info_lookup(game, "date")[8], cw_game_info_lookup(game, "date")[9], season);
 
   xml_node_cdata(node, buffer);
 }
@@ -1488,20 +1498,21 @@ static void cwbox_sports_metadata(XMLNode *parent, CWGame *game, CWRoster *visit
   tt = localtime(&t);
   strftime(buffer1, 256, "%Y%m%dT%H%M%S", tt);
 #if defined(HAVE_STRUCT_TM_TM_GMTOFF)
-  sprintf(buffer2, "%s%+03ld%02ld", buffer1, tt->tm_gmtoff / 3600, tt->tm_gmtoff % 3600);
+  snprintf(buffer2, sizeof(buffer2), "%s%+03ld%02ld", buffer1, tt->tm_gmtoff / 3600,
+           tt->tm_gmtoff % 3600);
 #elif defined(HAVE_UNDERSCORE_TIMEZONE)
-  sprintf(buffer2, "%s%+03ld%02ld", buffer1, _timezone / 3600, _timezone % 3600);
+  snprintf(buffer2, sizeof(buffer2), "%s%+03ld%02ld", buffer1, _timezone / 3600, _timezone % 3600);
 #else
 #error "Don't know how to find current time zone"
 #endif /* HAVE_STRUCT_TM_TM_GMTOFF, HAVE_UNDERSCORE_TIMEZONE */
   xml_node_attribute(node, "date-time", buffer2);
 
-  sprintf(buffer1, "%s.%s.box", "Retrosheet", game->game_id);
+  snprintf(buffer1, sizeof(buffer1), "%s.%s.box", "Retrosheet", game->game_id);
   xml_node_attribute(node, "doc-id", buffer1);
 
   strncpy(season, cw_game_info_lookup(game, "date"), 4);
   season[4] = '\0';
-  sprintf(buffer1, "l.mlb.com-%s-e.%s-event-stats", season, game->game_id);
+  snprintf(buffer1, sizeof(buffer1), "l.mlb.com-%s-e.%s-event-stats", season, game->game_id);
   xml_node_attribute(node, "revision-id", buffer1);
 
   xml_node_attribute(node, "fixture-key", "event-stats");

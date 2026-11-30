@@ -169,7 +169,7 @@ void xml_node_attribute_fmt(XMLNode *node, char *attr, char *format, ...)
   char value[1024];
 
   va_start(argp, format);
-  vsprintf(value, format, argp);
+  vsnprintf(value, sizeof(value), format, argp);
   va_end(argp);
   fprintf(node->f, " %s=\"%s\"", attr, value);
 }
