@@ -56,6 +56,7 @@ typedef struct cw_box_player_struct {
   char date[9];
   CWBoxBatting *batting;
   int ph_inn, pr_inn;
+  CWBoxBatting *ph_batting, *pr_batting;
   /* The position the player was listed at in the starting lineup;
    * -1 if not a starter
    */
