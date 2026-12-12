@@ -151,6 +151,13 @@ void cw_game_info_set(CWGame *game, char *label, char *data);
 char *cw_game_info_lookup(CWGame *game, char *label);
 
 /*
+ * Returns the game's number within the day, as specified by info,number.
+ * If info,number is missing or invalid, 0 is returned (and a warning emitted
+ * to stderr).
+ */
+int cw_game_number(CWGame *game);
+
+/*
  * Add a starter record to the game
  */
 void cw_game_starter_append(CWGame *game, char *player_id, char *name, int team, int slot,

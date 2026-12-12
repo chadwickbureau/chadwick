@@ -102,10 +102,7 @@ DECLARE_FIELDFUNC(cwdaily_date)
 /* Field 2 */
 DECLARE_FIELDFUNC(cwdaily_number)
 {
-  char *tmp;
-  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
-                        (tmp = cw_game_info_lookup(gameiter->game, "number")) ? cw_atoi(tmp, NULL)
-                                                                              : 0);
+  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d", cw_game_number(gameiter->game));
 }
 
 /* Field 3 */
