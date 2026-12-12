@@ -87,6 +87,18 @@ static inline int cwgame_print_string_or_null(CWBuffer *buffer, char *value, int
   return cw_buffer_emit_string(buffer, "", width);
 }
 
+static int cwgame_info_number(CWInfoValue value, int absent, int unknown)
+{
+  switch (value.status) {
+  case CW_INFO_VALID:
+    return value.value;
+  case CW_INFO_ABSENT:
+    return absent;
+  default:
+    return unknown;
+  }
+}
+
 /*************************************************************************
  * Utility routines to compute day of week
  *************************************************************************/
@@ -230,7 +242,7 @@ DECLARE_FIELDFUNC(cwgame_date)
 /* Field 2 */
 DECLARE_FIELDFUNC(cwgame_number)
 {
-  return cw_buffer_emit_int(buffer, cw_game_number(gameiter->game), 5);
+  return cw_buffer_emit_int(buffer, cw_game_info_number(gameiter->game), 5);
 }
 
 /* Field 3 */
@@ -258,15 +270,8 @@ DECLARE_FIELDFUNC(cwgame_day_of_week)
 /* Field 4 */
 DECLARE_FIELDFUNC(cwgame_start_time)
 {
-  int hour, min;
-  char *time = cw_game_info_lookup(gameiter->game, "starttime");
-
-  if (time == NULL) {
-    return cw_buffer_emit(buffer, (ascii) ? "0" : "   0");
-  }
-
-  sscanf(time, "%d:%d", &hour, &min);
-  return cw_buffer_emit_int(buffer, hour * 100 + min, 4);
+  return cw_buffer_emit_int(buffer,
+                            cwgame_info_number(cw_game_info_start_time(gameiter->game), 0, 0), 4);
 }
 
 /* Field 5 */
@@ -282,11 +287,9 @@ DECLARE_FIELDFUNC(cwgame_use_dh)
 /* Field 6 */
 DECLARE_FIELDFUNC(cwgame_day_night)
 {
-  char *tmp;
+  CWInfoValue daynight = cw_game_info_day_night(gameiter->game);
   return cw_buffer_emit(buffer, (ascii) ? "\"%c\"" : "%c",
-                        (tmp = cw_game_info_lookup(gameiter->game, "daynight"))
-                          ? ((!strcmp(tmp, "night")) ? 'N' : 'D')
-                          : 'D');
+                        (daynight.status == CW_INFO_VALID && daynight.value == 2) ? 'N' : 'D');
 }
 
 /* Field 7 */
@@ -304,7 +307,8 @@ DECLARE_FIELDFUNC(cwgame_home)
 /* Field 9 */
 DECLARE_FIELDFUNC(cwgame_site)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "site"), 5);
+  CWInfoValue site = cw_game_info_site(gameiter->game);
+  return cwgame_print_string_or_null(buffer, (site.status == CW_INFO_VALID) ? site.text : NULL, 5);
 }
 
 /* Field 10 */
@@ -360,11 +364,8 @@ DECLARE_FIELDFUNC(cwgame_umpire_rf)
 /* Field 18 */
 DECLARE_FIELDFUNC(cwgame_attendance)
 {
-  char *tmp = cw_game_info_lookup(gameiter->game, "attendance");
   return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
-                        (tmp && strcmp(tmp, "") != 0)
-                          ? cw_atoi(tmp, "Warning: invalid value '%s' for info,attendance\n")
-                          : 0);
+                        cwgame_info_number(cw_game_info_attendance(gameiter->game), 0, -1));
 }
 
 /* Field 19 */
@@ -419,77 +420,49 @@ DECLARE_FIELDFUNC(cwgame_pitches)
 /* Field 26 */
 DECLARE_FIELDFUNC(cwgame_temperature)
 {
-  char *value = cw_game_info_lookup(gameiter->game, "temp");
-  if (!value || !strcmp(value, "") || !strcmp(value, "unknown")) {
-    return cw_buffer_emit_int(buffer, 0, 3);
-  }
-  else {
-    return cw_buffer_emit_int(buffer,
-                              cw_atoi(value, "Warning: invalid value '%s' for info,temp\n"), 3);
-  }
+  return cw_buffer_emit_int(buffer,
+                            cwgame_info_number(cw_game_info_temperature(gameiter->game), 0, 0), 3);
 }
 
 /* Field 27 */
 DECLARE_FIELDFUNC(cwgame_wind_direction)
 {
-  CWLookup table[] = {{0, "unknown"}, {1, "tolf"},   {2, "tocf"},   {3, "torf"}, {4, "ltor"},
-                      {5, "fromlf"},  {6, "fromcf"}, {7, "fromrf"}, {8, "rtol"}, {-1, ""}};
-
   return cw_buffer_emit_int(
-    buffer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "winddir"), table), 1);
+    buffer, cwgame_info_number(cw_game_info_wind_direction(gameiter->game), 0, 0), 1);
 }
 
 /* Field 28 */
 DECLARE_FIELDFUNC(cwgame_wind_speed)
 {
-  char *value = cw_game_info_lookup(gameiter->game, "windspeed");
-  if (!value || !strcmp(value, "") || !strcmp(value, "unknown")) {
-    return cw_buffer_emit_int(buffer, 0, 2);
-  }
-  else {
-    return cw_buffer_emit_int(
-      buffer, cw_atoi(value, "Warning: invalid value '%s' for info,windspeed\n"), 2);
-  }
+  return cw_buffer_emit_int(buffer,
+                            cwgame_info_number(cw_game_info_wind_speed(gameiter->game), 0, -1), 2);
 }
 
 /* Field 29 */
 DECLARE_FIELDFUNC(cwgame_field_condition)
 {
-  CWLookup table[] = {{0, "unknown"}, {1, "soaked"}, {2, "wet"},
-                      {3, "damp"},    {4, "dry"},    {-1, ""}};
-
   return cw_buffer_emit_int(
-    buffer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "fieldcond"), table), 1);
+    buffer, cwgame_info_number(cw_game_info_field_condition(gameiter->game), 0, 0), 1);
 }
 
 /* Field 30 */
 DECLARE_FIELDFUNC(cwgame_precipitation)
 {
-  CWLookup table[] = {{0, "unknown"}, {1, "none"}, {2, "drizzle"}, {3, "showers"},
-                      {4, "rain"},    {5, "snow"}, {-1, ""}};
-
   return cw_buffer_emit_int(
-    buffer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "precip"), table), 1);
+    buffer, cwgame_info_number(cw_game_info_precipitation(gameiter->game), 0, 0), 1);
 }
 
 /* Field 31 */
 DECLARE_FIELDFUNC(cwgame_sky)
 {
-  CWLookup table[] = {{0, "unknown"}, {1, "sunny"}, {2, "cloudy"}, {3, "overcast"},
-                      {4, "night"},   {5, "dome"},  {-1, ""}};
-
-  return cw_buffer_emit_int(buffer,
-                            cwgame_lookup(cw_game_info_lookup(gameiter->game, "sky"), table), 1);
+  return cw_buffer_emit_int(buffer, cwgame_info_number(cw_game_info_sky(gameiter->game), 0, 0), 1);
 }
 
 /* Field 32 */
 DECLARE_FIELDFUNC(cwgame_time_of_game)
 {
-  char *tmp = cw_game_info_lookup(gameiter->game, "timeofgame");
   return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
-                        (tmp && strcmp(tmp, "") != 0)
-                          ? cw_atoi(tmp, "Warning: invalid value '%s' for info,timeofgame\n")
-                          : 0);
+                        cwgame_info_number(cw_game_info_time_of_game(gameiter->game), 0, -1));
 }
 
 /* Field 33 */

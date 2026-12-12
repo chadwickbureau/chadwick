@@ -30,9 +30,9 @@ press *
 #include "game.h"
 #include "file.h"
 
-int cw_data_get_item_int(CWData *data, unsigned int index)
+int cw_data_get_item_int(CWData *data, int index)
 {
-  if (index >= data->num_data) {
+  if (index < 0 || index >= data->num_data) {
     return -1;
   }
   return cw_atoi(data->data[index], NULL);
@@ -909,7 +909,7 @@ static CWGame *cw_game_read_record(FILE *file)
         cw_game_warn_invalid_record(game, line_copy);
       }
     }
-    else if (!strcmp(tok0, "cw:itb") | !strcmp(tok0, "radj")) {
+    else if (!strcmp(tok0, "cw:itb") || !strcmp(tok0, "radj")) {
       /* For backwards-compatibility, we also accept the old
        * Chadwick extension record for this.  It had the same
        * semantics as the radj record introduced by Dave Smith
@@ -984,49 +984,235 @@ static int cw_game_date_normalize(CWGame *game)
   return 1;
 }
 
-int cw_game_number(CWGame *game)
+static CWInfoValue cw_info_value(CWInfoStatus status, char *text, int value)
 {
-  char *number = cw_game_info_lookup(game, "number");
+  CWInfoValue result;
 
-  return (number != NULL) ? cw_atoi(number, NULL) : 0;
+  result.status = status;
+  result.text = text;
+  result.value = value;
+  return result;
+}
+
+static int cw_game_info_find(CWGame *game, char *label, CWInfoValue *result)
+{
+  char *text = cw_game_info_lookup(game, label);
+
+  if (text == NULL || text[0] == '\0') {
+    *result = cw_info_value(CW_INFO_ABSENT, NULL, 0);
+    return 0;
+  }
+  if (!strcmp(text, "unknown")) {
+    *result = cw_info_value(CW_INFO_UNKNOWN, text, 0);
+    return 0;
+  }
+  *result = cw_info_value(CW_INFO_VALID, text, 0);
+  return 1;
+}
+
+/* Warns of an invalid value, which is replaced with 'fallback' */
+static CWInfoValue cw_game_info_invalid(CWGame *game, char *label, const char *text,
+                                        const char *fallback)
+{
+  fprintf(stderr, "WARNING: Game %s has invalid info,%s '%s'; using %s.\n", game->game_id, label,
+          text, fallback);
+  return cw_info_value(CW_INFO_INVALID, NULL, 0);
 }
 
 /*
- * A game's info,number says which game of the day it is (0 for a single
- * game).  A game with no info,number, or one that is not a number of zero
- * or more, is taken to be a single game, with a warning, and its number
- * is set to 0, so that every game that is read has one.
+ * A whole number of zero or more, which may have spaces around it; -1 is
+ * unknown.  An invalid value is replaced with 'fallback'.
  */
-static void cw_game_number_normalize(CWGame *game)
+static CWInfoValue cw_game_info_integer(CWGame *game, char *label, const char *fallback)
 {
-  char *number = cw_game_info_lookup(game, "number");
+  CWInfoValue result;
+  const char *p;
   char message[256];
+  int digits = 0;
+
+  if (!cw_game_info_find(game, label, &result)) {
+    return result;
+  }
+  if (!strcmp(result.text, "-1")) {
+    return cw_info_value(CW_INFO_UNKNOWN, result.text, 0);
+  }
+  for (p = result.text; isspace((unsigned char) *p); p++) {
+  }
+  for (; isdigit((unsigned char) *p); p++) {
+    digits++;
+  }
+  for (; isspace((unsigned char) *p); p++) {
+  }
+  if (digits == 0 || *p != '\0') {
+    return cw_game_info_invalid(game, label, result.text, fallback);
+  }
+  snprintf(message, sizeof(message), "WARNING: Game %s has invalid info,%s '%%s'; using %s.\n",
+           game->game_id, label, fallback);
+  result.value = cw_atoi(result.text, message);
+  if (result.value < 0) {
+    return cw_info_value(CW_INFO_INVALID, NULL, 0);
+  }
+  return result;
+}
+
+/*
+ * One of the values in 'choices', a NULL-terminated list whose first entry,
+ * "unknown", has code 0; the value's code is its place in the list.
+ */
+static CWInfoValue cw_game_info_choice(CWGame *game, char *label, const char *const choices[])
+{
+  CWInfoValue result;
+  int i;
+
+  if (!cw_game_info_find(game, label, &result)) {
+    return result;
+  }
+  for (i = 1; choices[i] != NULL; i++) {
+    if (!strcmp(result.text, choices[i])) {
+      result.value = i;
+      return result;
+    }
+  }
+  return cw_game_info_invalid(game, label, result.text, "unknown");
+}
+
+CWInfoValue cw_game_info_site(CWGame *game)
+{
+  CWInfoValue result;
+  int i;
+
+  if (!cw_game_info_find(game, "site", &result)) {
+    return result;
+  }
+  for (i = 0; i < 5; i++) {
+    if (!isupper((unsigned char) result.text[i]) && !isdigit((unsigned char) result.text[i])) {
+      return cw_game_info_invalid(game, "site", result.text, "unknown");
+    }
+  }
+  if (result.text[5] != '\0') {
+    return cw_game_info_invalid(game, "site", result.text, "unknown");
+  }
+  return result;
+}
+
+CWInfoValue cw_game_info_start_time(CWGame *game)
+{
+  CWInfoValue result;
+  const char *p;
+  int hour = 0, minute = 0, digits = 0;
+
+  if (!cw_game_info_find(game, "starttime", &result)) {
+    return result;
+  }
+  for (p = result.text; isdigit((unsigned char) *p) && digits < 2; p++, digits++) {
+    hour = hour * 10 + (*p - '0');
+  }
+  if (digits == 0 || *p != ':' || !isdigit((unsigned char) p[1]) ||
+      !isdigit((unsigned char) p[2])) {
+    return cw_game_info_invalid(game, "starttime", result.text, "unknown");
+  }
+  minute = (p[1] - '0') * 10 + (p[2] - '0');
+  p += 3;
+  if (*p != '\0' &&
+      ((toupper((unsigned char) p[0]) != 'A' && toupper((unsigned char) p[0]) != 'P') ||
+       toupper((unsigned char) p[1]) != 'M' || p[2] != '\0')) {
+    return cw_game_info_invalid(game, "starttime", result.text, "unknown");
+  }
+  if (hour > 23 || minute > 59) {
+    return cw_game_info_invalid(game, "starttime", result.text, "unknown");
+  }
+  result.value = hour * 100 + minute;
+  return result;
+}
+
+CWInfoValue cw_game_info_day_night(CWGame *game)
+{
+  static const char *const choices[] = {"unknown", "day", "night", NULL};
+  return cw_game_info_choice(game, "daynight", choices);
+}
+
+CWInfoValue cw_game_info_temperature(CWGame *game)
+{
+  return cw_game_info_integer(game, "temp", "unknown");
+}
+
+CWInfoValue cw_game_info_wind_direction(CWGame *game)
+{
+  static const char *const choices[] = {"unknown", "tolf",   "tocf",   "torf", "ltor",
+                                        "fromlf",  "fromcf", "fromrf", "rtol", NULL};
+  return cw_game_info_choice(game, "winddir", choices);
+}
+
+CWInfoValue cw_game_info_wind_speed(CWGame *game)
+{
+  return cw_game_info_integer(game, "windspeed", "unknown");
+}
+
+CWInfoValue cw_game_info_field_condition(CWGame *game)
+{
+  static const char *const choices[] = {"unknown", "soaked", "wet", "damp", "dry", NULL};
+  return cw_game_info_choice(game, "fieldcond", choices);
+}
+
+CWInfoValue cw_game_info_precipitation(CWGame *game)
+{
+  static const char *const choices[] = {"unknown", "none", "drizzle", "showers",
+                                        "rain",    "snow", NULL};
+  return cw_game_info_choice(game, "precip", choices);
+}
+
+CWInfoValue cw_game_info_sky(CWGame *game)
+{
+  static const char *const choices[] = {"unknown", "sunny", "cloudy", "overcast",
+                                        "night",   "dome",  NULL};
+  return cw_game_info_choice(game, "sky", choices);
+}
+
+CWInfoValue cw_game_info_time_of_game(CWGame *game)
+{
+  return cw_game_info_integer(game, "timeofgame", "unknown");
+}
+
+CWInfoValue cw_game_info_attendance(CWGame *game)
+{
+  return cw_game_info_integer(game, "attendance", "unknown");
+}
+
+int cw_game_info_number(CWGame *game)
+{
+  CWInfoValue number = cw_game_info_integer(game, "number", "a single game");
+
+  return (number.status == CW_INFO_VALID) ? number.value : 0;
+}
+
+static void cw_game_info_number_normalize(CWGame *game)
+{
+  CWInfoValue number = cw_game_info_integer(game, "number", "a single game");
   CWInfo *info;
 
-  if (number == NULL) {
-    fprintf(stderr, "WARNING: Game %s has no number; taking it to be a single game.\n",
-            game->game_id);
-    cw_game_info_append(game, "number", "0");
+  switch (number.status) {
+  case CW_INFO_VALID:
     return;
-  }
-  snprintf(message, sizeof(message),
-           "WARNING: Game %s has invalid number '%%s'; taking it to be a single game.\n",
-           game->game_id);
-  if (number[0] == '-') {
-    /* cw_atoi accepts a negative number without a warning */
-    fprintf(stderr, message, number);
-  }
-  else if (cw_atoi(number, message) >= 0) {
-    return;
+  case CW_INFO_ABSENT:
+    fprintf(stderr, "WARNING: Game %s has no info,number; using a single game.\n", game->game_id);
+    break;
+  case CW_INFO_UNKNOWN:
+    fprintf(stderr, "WARNING: Game %s has unknown info,number '%s'; using a single game.\n",
+            game->game_id, number.text);
+    break;
+  case CW_INFO_INVALID:
+    /* cw_game_info_integer has warned */
+    break;
   }
   /* The last number record is the one cw_game_info_lookup reports */
   for (info = game->last_info; info; info = info->prev) {
     if (!strcmp(info->label, "number")) {
       free(info->data);
       XCOPY(info->data, "0")
-      break;
+      return;
     }
   }
+  cw_game_info_append(game, "number", "0");
 }
 
 /*
@@ -1041,7 +1227,7 @@ CWGame *cw_game_read(FILE *file)
     const char *date;
 
     if (cw_game_date_normalize(game)) {
-      cw_game_number_normalize(game);
+      cw_game_info_number_normalize(game);
       return game;
     }
     date = cw_game_info_lookup(game, "date");
