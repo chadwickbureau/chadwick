@@ -984,6 +984,51 @@ static int cw_game_date_normalize(CWGame *game)
   return 1;
 }
 
+int cw_game_number(CWGame *game)
+{
+  char *number = cw_game_info_lookup(game, "number");
+
+  return (number != NULL) ? cw_atoi(number, NULL) : 0;
+}
+
+/*
+ * A game's info,number says which game of the day it is (0 for a single
+ * game).  A game with no info,number, or one that is not a number of zero
+ * or more, is taken to be a single game, with a warning, and its number
+ * is set to 0, so that every game that is read has one.
+ */
+static void cw_game_number_normalize(CWGame *game)
+{
+  char *number = cw_game_info_lookup(game, "number");
+  char message[256];
+  CWInfo *info;
+
+  if (number == NULL) {
+    fprintf(stderr, "WARNING: Game %s has no number; taking it to be a single game.\n",
+            game->game_id);
+    cw_game_info_append(game, "number", "0");
+    return;
+  }
+  snprintf(message, sizeof(message),
+           "WARNING: Game %s has invalid number '%%s'; taking it to be a single game.\n",
+           game->game_id);
+  if (number[0] == '-') {
+    /* cw_atoi accepts a negative number without a warning */
+    fprintf(stderr, message, number);
+  }
+  else if (cw_atoi(number, message) >= 0) {
+    return;
+  }
+  /* The last number record is the one cw_game_info_lookup reports */
+  for (info = game->last_info; info; info = info->prev) {
+    if (!strcmp(info->label, "number")) {
+      free(info->data);
+      XCOPY(info->data, "0")
+      break;
+    }
+  }
+}
+
 /*
  * Reads the next game, skipping (with a warning) any game that has no usable
  * date.  Returns NULL at the end of the file.
@@ -996,6 +1041,7 @@ CWGame *cw_game_read(FILE *file)
     const char *date;
 
     if (cw_game_date_normalize(game)) {
+      cw_game_number_normalize(game);
       return game;
     }
     date = cw_game_info_lookup(game, "date");

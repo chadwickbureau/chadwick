@@ -163,15 +163,16 @@ int (*cwtools_parse_command_line)(int, char *argv[]) = cwbox_parse_command_line;
 void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
 {
   int g_month, g_day, g_year;
+  int number = cw_game_number(game);
+
   sscanf(cw_game_info_lookup(game, "date"), "%d/%d/%d", &g_year, &g_month, &g_day);
-  if (!strcmp(cw_game_info_lookup(game, "number"), "0")) {
+  if (number == 0) {
     printf("     Game of %d/%d/%d -- %s at %s", g_month, g_day, g_year,
            (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
            (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
   }
   else {
-    printf("     Game of %d/%d/%d, game %s -- %s at %s", g_month, g_day, g_year,
-           cw_game_info_lookup(game, "number"),
+    printf("     Game of %d/%d/%d, game %d -- %s at %s", g_month, g_day, g_year, number,
            (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
            (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
   }

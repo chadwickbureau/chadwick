@@ -90,7 +90,7 @@ int cw_scorebook_insert_game(CWScorebook *scorebook, CWGame *game)
     while (g != NULL &&
            (strcmp(cw_game_info_lookup(g, "date"), cw_game_info_lookup(game, "date")) < 0 ||
             (strcmp(cw_game_info_lookup(g, "date"), cw_game_info_lookup(game, "date")) == 0 &&
-             strcmp(cw_game_info_lookup(g, "number"), cw_game_info_lookup(game, "number")) < 0))) {
+             cw_game_number(g) < cw_game_number(game)))) {
       g = g->next;
     }
 

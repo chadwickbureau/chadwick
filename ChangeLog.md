@@ -24,6 +24,7 @@
   without regard to their team, incorrectly crediting a player who appeared for both teams.
 - `cwbox -X` wrote the `pb` attribute of a fielding entry according to an unrelated entry in the
   player's list of positions; it is now written for the catcher's fielding entry.
+- A game with no `info,number`, or an invalid one, is asssumed to be a single game on the day.
 
 # [0.11.0] - 2026-09-10
 

@@ -230,9 +230,7 @@ DECLARE_FIELDFUNC(cwgame_date)
 /* Field 2 */
 DECLARE_FIELDFUNC(cwgame_number)
 {
-  char *tmp;
-  return cw_buffer_emit_int(
-    buffer, (tmp = cw_game_info_lookup(gameiter->game, "number")) ? cw_atoi(tmp, NULL) : 0, 5);
+  return cw_buffer_emit_int(buffer, cw_game_number(gameiter->game), 5);
 }
 
 /* Field 3 */
