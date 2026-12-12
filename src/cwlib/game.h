@@ -290,6 +290,12 @@ void cw_game_replace_player(CWGame *game, char *key_old, char *key_new);
 int cw_data_get_item_int(CWData *data, int index);
 
 /*
+ * As cw_data_get_item_int(), for a count that may be marked as incomplete
+ * with an 'i' suffix; sets *incomplete to whether it is (see cw_atoi_incomplete).
+ */
+int cw_data_get_item_count(CWData *data, int index, int *incomplete);
+
+/*
  * Examine game for internal (in)consistency.  Returns zero if a problem found.
  */
 int cw_game_lint(CWGame *game);

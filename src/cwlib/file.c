@@ -156,24 +156,49 @@ char *cw_tokenizer_next(CWTokenizer *t)
 }
 
 /*
- * This replacement for atoi() does validity checking on the input,
- * and returns -1 (which is used by Retrosheet as the null value)
- * for invalid values.
+ * Convert 's', a number; if 'incomplete' is not NULL, the number may be
+ * followed by an 'i', and *incomplete is set to whether it is.  A number with
+ * anything else before or after it, whitespace included, is read as the
+ * number, with a warning.  Warns and returns -1 (which is used by Retrosheet
+ * as the null value) if 's' does not hold a number in range.
  */
-int cw_atoi(char *s, char *msg)
+static int cw_atoi_parse(char *s, int *incomplete, char *msg)
 {
   char *end = NULL;
-  long temp = strtol(s, &end, 10);
-  if (end != s && errno != ERANGE && temp >= INT_MIN && temp <= INT_MAX) {
-    return (int) temp;
+  long temp;
+
+  if (incomplete != NULL) {
+    *incomplete = 0;
   }
-  if (msg != NULL) {
-    fprintf(stderr, msg, s);
+  errno = 0;
+  temp = strtol(s, &end, 10);
+  if (end == s || errno == ERANGE || temp < INT_MIN || temp > INT_MAX) {
+    if (msg != NULL) {
+      fprintf(stderr, msg, s);
+    }
+    else {
+      fprintf(stderr, "WARNING: Invalid integer value '%s'\n", s);
+    }
+    return -1;
   }
-  else {
-    fprintf(stderr, "WARNING: Invalid integer value '%s'\n", s);
+  if (incomplete != NULL && *end == 'i') {
+    *incomplete = 1;
+    end++;
   }
-  return -1;
+  if (*end != '\0' || isspace((unsigned char) *s)) {
+    fprintf(stderr, "WARNING: Integer value '%s' has extra text; using %ld.\n", s, temp);
+  }
+  return (int) temp;
+}
+
+int cw_atoi(char *s, char *msg)
+{
+  return cw_atoi_parse(s, NULL, msg);
+}
+
+int cw_atoi_incomplete(char *s, int *incomplete, char *msg)
+{
+  return cw_atoi_parse(s, incomplete, msg);
 }
 
 /*
