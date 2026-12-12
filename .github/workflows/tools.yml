@@ -29,6 +29,49 @@ jobs:
           ./configure
           make
 
+  sanitizers:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out a season of Retrosheet data
+        uses: actions/checkout@v7
+        with:
+          repository: chadwickbureau/retrosheet
+          ref: release-2026-08
+          path: retrosheet
+          sparse-checkout: seasons/2024
+      - name: Install dependencies
+        run: sudo apt-get install -y automake autoconf libtool
+      - name: Build tools with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          autoreconf --install
+          ./configure CC=clang \
+            CFLAGS="-O0 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
+            LDFLAGS="-fsanitize=address,undefined"
+          make
+      - name: Run every tool over the season
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          bin="$GITHUB_WORKSPACE/src/cwtools"
+          cd retrosheet/seasons/2024
+          files=$(ls | grep -E '\.E[VBD][A-Z]$')
+          run() {
+            echo "::group::$*"
+            "$bin/$1" -Q -y 2024 "${@:2}" $files > /dev/null
+            echo "::endgroup::"
+          }
+          run cwevent -n -f 0-96 -x 0-66
+          run cwgame -n -f 0-85 -x 0-96
+          run cwdaily -n -f 0-153
+          run cwsub -n -f 0-25
+          run cwcomment -n
+          run cwbox
+          run cwbox -X
+          run cwbox -S
+
   macos:
     runs-on: macos-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
