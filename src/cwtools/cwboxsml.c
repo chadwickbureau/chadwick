@@ -1287,12 +1287,14 @@ static void cwbox_actions(XMLNode *parent, CWGame *game, CWBoxscore *boxscore, C
 static void cwbox_site(XMLNode *parent, CWGame *game)
 {
   XMLNode *siteNode = NULL, *metadataNode = NULL, *statsNode = NULL;
+  CWInfoValue site, attendance;
 
   siteNode = xml_node_open(parent, "site");
   metadataNode = xml_node_open(siteNode, "site-metadata");
-  if (cw_game_info_lookup(game, "site")) {
+  site = cw_game_info_site(game);
+  if (site.status == CW_INFO_VALID) {
     /* Retrosheet convention is that the 'site' entry is a code */
-    xml_node_attribute(metadataNode, "site-key", cw_game_info_lookup(game, "site"));
+    xml_node_attribute(metadataNode, "site-key", site.text);
   }
   if (cw_game_info_lookup(game, "site-name")) {
     /* Extension: use info,site-name to embed the site's name in files */
@@ -1302,8 +1304,9 @@ static void cwbox_site(XMLNode *parent, CWGame *game)
   xml_node_open(metadataNode, "home-location");
 
   statsNode = xml_node_open(siteNode, "site-stats");
-  if (cw_game_info_lookup(game, "attendance")) {
-    xml_node_attribute(statsNode, "attendance", cw_game_info_lookup(game, "attendance"));
+  attendance = cw_game_info_attendance(game);
+  if (attendance.status == CW_INFO_VALID) {
+    xml_node_attribute_int(statsNode, "attendance", attendance.value);
   }
 }
 
@@ -1314,7 +1317,8 @@ static void cwbox_event_metadata(XMLNode *parent, CWGame *game)
 {
   XMLNode *node = NULL;
   char season[5];
-  int timeofgame, number;
+  CWInfoValue timeofgame;
+  int number;
 
   strncpy(season, cw_game_info_lookup(game, "date"), 4);
   season[4] = '\0';
@@ -1336,12 +1340,13 @@ static void cwbox_event_metadata(XMLNode *parent, CWGame *game)
 
   xml_node_attribute(node, "event-status", "post-event");
 
-  if (cw_game_info_lookup(game, "timeofgame") &&
-      sscanf(cw_game_info_lookup(game, "timeofgame"), "%d", &timeofgame) && timeofgame > 0) {
-    xml_node_attribute_fmt(node, "duration", "%d:%02d", timeofgame / 60, timeofgame % 60);
+  timeofgame = cw_game_info_time_of_game(game);
+  if (timeofgame.status == CW_INFO_VALID && timeofgame.value > 0) {
+    xml_node_attribute_fmt(node, "duration", "%d:%02d", timeofgame.value / 60,
+                           timeofgame.value % 60);
   }
 
-  number = cw_game_number(game);
+  number = cw_game_info_number(game);
   xml_node_attribute_int(node, "game-of-day", (number == 0) ? 1 : number);
 
   if (cw_game_info_lookup(game, "htbf") && !strcmp(cw_game_info_lookup(game, "htbf"), "true")) {

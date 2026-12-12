@@ -151,11 +151,74 @@ void cw_game_info_set(CWGame *game, char *label, char *data);
 char *cw_game_info_lookup(CWGame *game, char *label);
 
 /*
- * Returns the game's number within the day, as specified by info,number.
- * If info,number is missing or invalid, 0 is returned (and a warning emitted
- * to stderr).
+ * What an info accessor below found for a field:
+ * CW_INFO_ABSENT  -- there is no record for the field, or its value is empty;
+ * CW_INFO_UNKNOWN -- the value says the field is unknown ("unknown", or -1
+ *                    for a number);
+ * CW_INFO_INVALID -- the value is not valid for the field (the accessor
+ *                    prints a warning);
+ * CW_INFO_VALID   -- the value is valid.
  */
-int cw_game_number(CWGame *game);
+typedef enum cw_info_status_enum {
+  CW_INFO_ABSENT,
+  CW_INFO_UNKNOWN,
+  CW_INFO_INVALID,
+  CW_INFO_VALID
+} CWInfoStatus;
+
+/*
+ * The value of an info field.  'text' is the value as written in the file
+ * when the status is CW_INFO_VALID or CW_INFO_UNKNOWN, and NULL otherwise;
+ * it is internal to the CWGame structure.  'value' is meaningful only when
+ * the status is CW_INFO_VALID: the number, for a numeric field; the code,
+ * for a field with a fixed set of values (1 for the first value listed
+ * with the accessor, and so on); the start time as hours times 100 plus
+ * minutes, as written (on a 12-hour clock when the time says AM or PM);
+ * and 0 for the site.
+ */
+typedef struct cw_info_value_struct {
+  CWInfoStatus status;
+  char *text;
+  int value;
+} CWInfoValue;
+
+/*
+ * Accessors for the info fields.  Each looks up its field with
+ * cw_game_info_lookup and checks the value; an invalid value gives a
+ * warning each time it is read.
+ */
+
+/*
+ * info,number: the game's number within the day, 0 for a single game and
+ * 1, 2 and so on for the games of a doubleheader or tripleheader.  A game
+ * with no info,number, or an unknown or invalid one, is a single game:
+ * cw_game_read warns of it and sets the number to 0.
+ */
+int cw_game_info_number(CWGame *game);
+
+/* info,site: a site code of five upper-case letters and digits */
+CWInfoValue cw_game_info_site(CWGame *game);
+/* info,starttime: H:MM or HH:MM, optionally followed by AM or PM in either case */
+CWInfoValue cw_game_info_start_time(CWGame *game);
+/* info,daynight: day (1), night (2) */
+CWInfoValue cw_game_info_day_night(CWGame *game);
+/* info,temp: degrees Fahrenheit, a whole number */
+CWInfoValue cw_game_info_temperature(CWGame *game);
+/* info,winddir: tolf (1), tocf (2), torf (3), ltor (4), fromlf (5),
+ * fromcf (6), fromrf (7), rtol (8) */
+CWInfoValue cw_game_info_wind_direction(CWGame *game);
+/* info,windspeed: miles per hour, a whole number */
+CWInfoValue cw_game_info_wind_speed(CWGame *game);
+/* info,fieldcond: soaked (1), wet (2), damp (3), dry (4) */
+CWInfoValue cw_game_info_field_condition(CWGame *game);
+/* info,precip: none (1), drizzle (2), showers (3), rain (4), snow (5) */
+CWInfoValue cw_game_info_precipitation(CWGame *game);
+/* info,sky: sunny (1), cloudy (2), overcast (3), night (4), dome (5) */
+CWInfoValue cw_game_info_sky(CWGame *game);
+/* info,timeofgame: minutes, a whole number */
+CWInfoValue cw_game_info_time_of_game(CWGame *game);
+/* info,attendance: a whole number */
+CWInfoValue cw_game_info_attendance(CWGame *game);
 
 /*
  * Add a starter record to the game
@@ -224,7 +287,7 @@ void cw_game_replace_player(CWGame *game, char *key_old, char *key_new);
  * Safely extract an integer value from a CWData object.  Returns -1 (interpreted as
  * a null value) if the requested index is invalid
  */
-int cw_data_get_item_int(CWData *data, unsigned int index);
+int cw_data_get_item_int(CWData *data, int index);
 
 /*
  * Examine game for internal (in)consistency.  Returns zero if a problem found.

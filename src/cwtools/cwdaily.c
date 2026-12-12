@@ -102,7 +102,7 @@ DECLARE_FIELDFUNC(cwdaily_date)
 /* Field 2 */
 DECLARE_FIELDFUNC(cwdaily_number)
 {
-  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d", cw_game_number(gameiter->game));
+  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d", cw_game_info_number(gameiter->game));
 }
 
 /* Field 3 */
@@ -162,9 +162,9 @@ DECLARE_FIELDFUNC(cwdaily_opponent_id)
 
 DECLARE_FIELDFUNC(cwdaily_site)
 {
-  char *tmp;
+  CWInfoValue site = cw_game_info_site(gameiter->game);
   return cw_buffer_emit(buffer, (ascii) ? "\"%s\"" : "%-5s",
-                        (tmp = cw_game_info_lookup(gameiter->game, "site")) ? tmp : "");
+                        (site.status == CW_INFO_VALID) ? site.text : "");
 }
 
 #define DECLARE_BATTING_CATEGORY(funcname, cat)                                                   \

@@ -372,6 +372,12 @@ void cwbox_xml_multiplay_events(CWBoxEvent *list, char *mainlabel, char *itemlab
   printf("  </%s>\n", mainlabel);
 }
 
+/* The text of an info value, or "" when it is absent or invalid */
+static const char *cwbox_info_text(CWInfoValue value)
+{
+  return (value.text != NULL) ? value.text : "";
+}
+
 /*
  * Outputs the boxscore in XML format
  */
@@ -380,20 +386,24 @@ void cwbox_print_xml(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CWR
   printf("<boxscore game_id=\"%s\" date=\"%s\" site=\"%s\" "
          "visitor=\"%s\" visitor_city=\"%s\" visitor_name=\"%s\" "
          "home=\"%s\" home_city=\"%s\" home_name=\"%s\" ",
-         game->game_id, cw_game_info_lookup(game, "date"), cw_game_info_lookup(game, "site"),
-         (visitors) ? visitors->team_id : "", (visitors) ? visitors->city : "",
-         (visitors) ? visitors->nickname : "", (home) ? home->team_id : "",
-         (home) ? home->city : "", (home) ? home->nickname : "");
+         game->game_id, cw_game_info_lookup(game, "date"),
+         cwbox_info_text(cw_game_info_site(game)), (visitors) ? visitors->team_id : "",
+         (visitors) ? visitors->city : "", (visitors) ? visitors->nickname : "",
+         (home) ? home->team_id : "", (home) ? home->city : "", (home) ? home->nickname : "");
 
   printf("start_time=\"%s\" day_night=\"%s\" "
          "temperature=\"%s\" wind_direction=\"%s\" wind_speed=\"%s\" "
          "field_condition=\"%s\" precip=\"%s\" sky=\"%s\" "
          "time_of_game=\"%s\" attendance=\"%s\" ",
-         cw_game_info_lookup(game, "starttime"), cw_game_info_lookup(game, "daynight"),
-         cw_game_info_lookup(game, "temp"), cw_game_info_lookup(game, "winddir"),
-         cw_game_info_lookup(game, "windspeed"), cw_game_info_lookup(game, "fieldcond"),
-         cw_game_info_lookup(game, "precip"), cw_game_info_lookup(game, "sky"),
-         cw_game_info_lookup(game, "timeofgame"), cw_game_info_lookup(game, "attendance"));
+         cwbox_info_text(cw_game_info_start_time(game)),
+         cwbox_info_text(cw_game_info_day_night(game)),
+         cwbox_info_text(cw_game_info_temperature(game)),
+         cwbox_info_text(cw_game_info_wind_direction(game)),
+         cwbox_info_text(cw_game_info_wind_speed(game)),
+         cwbox_info_text(cw_game_info_field_condition(game)),
+         cwbox_info_text(cw_game_info_precipitation(game)),
+         cwbox_info_text(cw_game_info_sky(game)), cwbox_info_text(cw_game_info_time_of_game(game)),
+         cwbox_info_text(cw_game_info_attendance(game)));
 
   if (cw_game_info_lookup(game, "umphome")) {
     printf("umpire_hp=\"%s\" ", cw_game_info_lookup(game, "umphome"));

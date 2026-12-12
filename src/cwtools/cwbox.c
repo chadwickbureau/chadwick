@@ -163,7 +163,8 @@ int (*cwtools_parse_command_line)(int, char *argv[]) = cwbox_parse_command_line;
 void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
 {
   int g_month, g_day, g_year;
-  int number = cw_game_number(game);
+  int number = cw_game_info_number(game);
+  CWInfoValue daynight;
 
   sscanf(cw_game_info_lookup(game, "date"), "%d/%d/%d", &g_year, &g_month, &g_day);
   if (number == 0) {
@@ -177,16 +178,9 @@ void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
            (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
   }
 
-  if (cw_game_info_lookup(game, "daynight")) {
-    if (!strcmp(cw_game_info_lookup(game, "daynight"), "day")) {
-      printf(" (D)\n");
-    }
-    else if (!strcmp(cw_game_info_lookup(game, "daynight"), "night")) {
-      printf(" (N)\n");
-    }
-    else {
-      printf("\n");
-    }
+  daynight = cw_game_info_day_night(game);
+  if (daynight.status == CW_INFO_VALID) {
+    printf((daynight.value == 1) ? " (D)\n" : " (N)\n");
   }
   else {
     printf("\n");
@@ -688,10 +682,10 @@ void cwbox_print_hbp_apparatus(CWGame *game, CWBoxEvent *list, CWRoster *visitor
  */
 void cwbox_print_timeofgame(CWGame *game)
 {
-  int timeofgame;
-  if (cw_game_info_lookup(game, "timeofgame") &&
-      sscanf(cw_game_info_lookup(game, "timeofgame"), "%d", &timeofgame) && timeofgame > 0) {
-    printf("T -- %d:%02d\n", timeofgame / 60, timeofgame % 60);
+  CWInfoValue timeofgame = cw_game_info_time_of_game(game);
+
+  if (timeofgame.status == CW_INFO_VALID && timeofgame.value > 0) {
+    printf("T -- %d:%02d\n", timeofgame.value / 60, timeofgame.value % 60);
   }
 }
 
@@ -700,7 +694,11 @@ void cwbox_print_timeofgame(CWGame *game)
  */
 void cwbox_print_attendance(CWGame *game)
 {
-  printf("A -- %s\n", cw_game_info_lookup(game, "attendance"));
+  CWInfoValue attendance = cw_game_info_attendance(game);
+
+  if (attendance.status == CW_INFO_VALID) {
+    printf("A -- %d\n", attendance.value);
+  }
 }
 
 /*
