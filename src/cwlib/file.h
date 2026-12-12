@@ -75,11 +75,20 @@ char *cw_tokenizer_next(CWTokenizer *t);
 
 /*
  * A replacement for C atoi(), which does validity checking and returns
- * -1 as the "null" value for invalid inputs.
+ * -1 as the "null" value for invalid inputs.  A number with anything else
+ * before or after it, whitespace included, is read as the number, with a
+ * warning.
  * If 'msg' is specified and not null, it is used as the format string
- * to print a warning message.
+ * of the warning for an invalid value.
  */
 int cw_atoi(char *s, char *msg);
+
+/*
+ * As cw_atoi(), for a count that Retrosheet may mark as incomplete (known
+ * to be at least that many) with an 'i' after the number, as in '2i'.
+ * Sets *incomplete to 1 if the value is so marked, and to 0 otherwise.
+ */
+int cw_atoi_incomplete(char *s, int *incomplete, char *msg);
 
 /*
  * Searches for the game 'game_id' in 'file'; sets the file pointer to

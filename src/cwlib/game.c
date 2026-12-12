@@ -38,6 +38,15 @@ int cw_data_get_item_int(CWData *data, int index)
   return cw_atoi(data->data[index], NULL);
 }
 
+int cw_data_get_item_count(CWData *data, int index, int *incomplete)
+{
+  if (index < 0 || index >= data->num_data) {
+    *incomplete = 0;
+    return -1;
+  }
+  return cw_atoi_incomplete(data->data[index], incomplete, NULL);
+}
+
 CWGame *cw_game_create(char *game_id)
 {
   CWGame *game = (CWGame *) malloc(sizeof(CWGame));

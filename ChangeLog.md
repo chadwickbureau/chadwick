@@ -8,6 +8,8 @@
 - A play marked both as a double play and as a triple play, as in `/GDP/TP`,
   is credited as a GDP to the batter but a TP to the defense.
 - `cwbox -S` reports each player's fielding statistics by position. (#1)
+- In a boxscore event file, a `bline` RBI or a `tline` team earned-run count marked as
+  incomplete with an `i` suffix, as in `2i`, is read as the number and kept marked as incomplete.
 
 ## Fixed
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared
@@ -24,12 +26,14 @@
   without regard to their team, incorrectly crediting a player who appeared for both teams.
 - `cwbox -X` wrote the `pb` attribute of a fielding entry according to an unrelated entry in the
   player's list of positions; it is now written for the catcher's fielding entry.
-- A game with no `info,number`, or an invalid one, is asssumed to be a single game on the day.
 - Unified handling of determining which pitches belong to the current event after a non-batter
   event: all pitches after the last ".", or all pitches in the event if no "." is present.
 - A game with no `info,number`, or an invalid one, is assumed to be a single game on the day.
 - Unify validation of `info,*` fields into single function calls, with defined fallbacks in case of
   absence or invalid values.
+- An integer value out of range made every later integer value in the run read as invalid.
+- An integer value with anything besides the number in it, such as `3"` or `1 `, was read as the
+  number without a warning; it now gives a warning.
 
 # [0.11.0] - 2026-09-10
 

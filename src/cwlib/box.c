@@ -65,6 +65,7 @@ static CWBoxBatting *cw_box_batting_create(void)
   batting->movedup = 0;
   batting->pitches = 0;
   batting->strikes = 0;
+  batting->bi_incomplete = 0;
   return batting;
 }
 
@@ -1309,9 +1310,11 @@ static void cw_box_set_dline_positions(CWGame *game, CWBoxDlinePosition *dlines,
 /*
  * Read the batting fields of a bline or phline record, starting at 'first':
  * AB, R, H, 2B, 3B, HR, RBI, SH, SF, HBP, BB, IBB, SO, SB, CS, GDP, XI.
- * Statistics the record does not give are set to -1.
+ * Statistics the record does not give are set to -1.  If 'rbi_may_be_incomplete',
+ * the RBI may be marked as incomplete with an 'i' suffix.
  */
-static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int first)
+static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int first,
+                                       int rbi_may_be_incomplete)
 {
   batting->pa = -1;
   batting->ab = cw_data_get_item_int(stat, first);
@@ -1321,7 +1324,12 @@ static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int 
   batting->b3 = cw_data_get_item_int(stat, first + 4);
   batting->hr = cw_data_get_item_int(stat, first + 5);
   batting->hrslam = -1;
-  batting->bi = cw_data_get_item_int(stat, first + 6);
+  if (rbi_may_be_incomplete) {
+    batting->bi = cw_data_get_item_count(stat, first + 6, &batting->bi_incomplete);
+  }
+  else {
+    batting->bi = cw_data_get_item_int(stat, first + 6);
+  }
   batting->bi2out = -1;
   batting->sh = cw_data_get_item_int(stat, first + 7);
   batting->sf = cw_data_get_item_int(stat, first + 8);
@@ -1377,7 +1385,7 @@ static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CW
   *batting = cw_box_batting_create();
   if (position == DWARE_POS_PH) {
     player->ph_inn = cw_data_get_item_int(stat, 2);
-    cw_box_read_batting_fields(*batting, stat, 4);
+    cw_box_read_batting_fields(*batting, stat, 4, 0);
   }
   else {
     player->pr_inn = cw_data_get_item_int(stat, 2);
@@ -1466,7 +1474,7 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         boxscore->slots[slot][team] = player;
       }
 
-      cw_box_read_batting_fields(player->batting, stat, 5);
+      cw_box_read_batting_fields(player->batting, stat, 5, 1);
       boxscore->score[team] += player->batting->r;
       boxscore->hits[team] += player->batting->h;
       for (i = 1; i <= player->batting->b2; i++) {
@@ -1614,7 +1622,7 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         continue;
       }
       boxscore->lob[team] = cw_data_get_item_int(stat, 2);
-      boxscore->er[team] = cw_data_get_item_int(stat, 3);
+      boxscore->er[team] = cw_data_get_item_count(stat, 3, &boxscore->er_incomplete[team]);
       boxscore->dp[team] = cw_data_get_item_int(stat, 4);
       boxscore->tp[team] = cw_data_get_item_int(stat, 5);
     }
@@ -1734,6 +1742,7 @@ CWBoxscore *cw_box_create(CWGame *game)
     boxscore->tp[t] = 0;
     boxscore->lob[t] = 0;
     boxscore->er[t] = 0;
+    boxscore->er_incomplete[t] = 0;
     boxscore->risp_ab[t] = 0;
     boxscore->risp_h[t] = 0;
   }

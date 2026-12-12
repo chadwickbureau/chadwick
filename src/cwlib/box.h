@@ -32,6 +32,7 @@ typedef struct cw_box_batting_struct {
   int g, pa, ab, r, h, b2, b3, hr, hrslam, bi, bi2out, gw, bb, ibb, so, gdp, hp, sh, sf, sb, cs,
     xi;
   int lisp, movedup, pitches, strikes;
+  int bi_incomplete;
 } CWBoxBatting;
 
 typedef struct cw_box_fielding_struct {
@@ -125,6 +126,7 @@ typedef struct cw_boxscore_struct {
   CWBoxPitcher *pitchers[2];
   int linescore[50][2], score[2], hits[2], errors[2], dp[2], tp[2], lob[2], er[2], risp_ab[2],
     risp_h[2];
+  int er_incomplete[2];
   /* This is a bit of a hack... really, should be able to track a full
      vector of situationals? */
   /* outs_at_end is how many outs there were when the game ended.
