@@ -39,6 +39,15 @@ typedef struct cw_box_fielding_struct {
 } CWBoxFielding;
 
 /*
+ * The list of positions a player played, in order: 'count' entries in
+ * an array with room for 'capacity' (at least one), whose unused
+ * entries are zero.
+ */
+typedef struct cw_box_position_list_struct {
+  int *entries, count, capacity;
+} CWBoxPositionList;
+
+/*
  * The main data structure for a player's entry in the boxscore.
  */
 typedef struct cw_box_player_struct {
@@ -46,13 +55,13 @@ typedef struct cw_box_player_struct {
   /* The "appearance date" - taking into account resumed games */
   char date[9];
   CWBoxBatting *batting;
-  int ph_inn, pr_inn, num_positions;
+  int ph_inn, pr_inn;
   /* The position the player was listed at in the starting lineup;
    * -1 if not a starter
    */
   int start_position;
   /* The list of positions the player played. */
-  int positions[40];
+  CWBoxPositionList positions;
   /* Fielding statistics per position (uses usual position numbering) */
   CWBoxFielding *fielding[10];
   struct cw_box_player_struct *prev, *next;

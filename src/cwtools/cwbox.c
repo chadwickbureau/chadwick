@@ -196,6 +196,14 @@ void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
 
 char positions[][3] = {"", "p", "c", "1b", "2b", "3b", "ss", "lf", "cf", "rf", "dh", "ph", "pr"};
 
+static const char *cwbox_position_name(int position)
+{
+  if (position < 0 || position >= (int) (sizeof(positions) / sizeof(positions[0]))) {
+    return "?";
+  }
+  return positions[position];
+}
+
 /*
  * Output one player's batting line
  */
@@ -216,10 +224,10 @@ void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
   }
 
   posstr[0] = '\0';
-  for (pos = 0; pos < player->num_positions; pos++) {
+  for (pos = 0; pos < player->positions.count; pos++) {
     size_t len = strlen(posstr);
     snprintf(posstr + len, sizeof(posstr) - len, "%s%s", (len > 0) ? "-" : "",
-             positions[player->positions[pos]]);
+             cwbox_position_name(player->positions.entries[pos]));
   }
 
   if (strlen(posstr) <= 10) {
@@ -233,7 +241,8 @@ void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
   }
   else {
     /* When there are a lot of positions, can't do much sensibly... */
-    snprintf(outstr, sizeof(outstr), "%s, %s,...", name, positions[player->positions[0]]);
+    snprintf(outstr, sizeof(outstr), "%s, %s,...", name,
+             cwbox_position_name(player->positions.entries[0]));
   }
 
   if (player->batting->bi != -1) {

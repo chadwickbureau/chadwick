@@ -210,8 +210,8 @@ DECLARE_FIELDFUNC(cwdaily_B_G_DH)
 {
   int i;
 
-  for (i = 0; i < player->num_positions; i++) {
-    if (player->positions[i] == 10) {
+  for (i = 0; i < player->positions.count; i++) {
+    if (player->positions.entries[i] == 10) {
       return cw_buffer_emit(buffer, "1");
     }
   }

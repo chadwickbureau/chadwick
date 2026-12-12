@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "chadwick.h"
@@ -134,6 +135,87 @@ static CWBoxPitching *cw_box_pitching_create(void)
 }
 
 /************************************************************************
+ * Private routines for a player's list of positions
+ ************************************************************************/
+
+static void cw_box_position_list_init(CWBoxPositionList *list)
+{
+  list->count = 0;
+  list->capacity = 4;
+  list->entries = (int *) calloc((size_t) list->capacity, sizeof(int));
+}
+
+static void cw_box_position_list_cleanup(CWBoxPositionList *list)
+{
+  free(list->entries);
+}
+
+/*
+ * Empty the list, keeping its capacity.
+ */
+static void cw_box_position_list_clear(CWBoxPositionList *list)
+{
+  int i;
+
+  for (i = 0; i < list->count; i++) {
+    list->entries[i] = 0;
+  }
+  list->count = 0;
+}
+
+/*
+ * Make room in the list for one more position.
+ * Returns 0 if memory for a longer list cannot be allocated.
+ */
+static int cw_box_position_list_reserve(CWBoxPositionList *list)
+{
+  int i, capacity;
+  int *grown;
+
+  if (list->count < list->capacity) {
+    return 1;
+  }
+  capacity = 2 * list->capacity;
+  grown = (int *) realloc(list->entries, sizeof(int) * (size_t) capacity);
+  if (grown == NULL) {
+    return 0;
+  }
+  for (i = list->count; i < capacity; i++) {
+    grown[i] = 0;
+  }
+  list->entries = grown;
+  list->capacity = capacity;
+  return 1;
+}
+
+/*
+ * Add 'position' to the end of the list.
+ */
+static void cw_box_position_list_append(CWBoxPositionList *list, int position)
+{
+  if (cw_box_position_list_reserve(list)) {
+    list->entries[list->count++] = position;
+  }
+}
+
+/*
+ * Add 'position' to the head of the list, unless it is already there.
+ */
+static void cw_box_position_list_prepend(CWBoxPositionList *list, int position)
+{
+  int i;
+
+  if ((list->count > 0 && list->entries[0] == position) || !cw_box_position_list_reserve(list)) {
+    return;
+  }
+  for (i = list->count; i > 0; i--) {
+    list->entries[i] = list->entries[i - 1];
+  }
+  list->entries[0] = position;
+  list->count++;
+}
+
+/************************************************************************
  * Private routines for dealing with auxiliary struct init and dealloc
  ************************************************************************/
 
@@ -147,7 +229,8 @@ static CWBoxPlayer *cw_box_player_create(char *player_id, char *name)
   player->name = (char *) malloc(sizeof(char) * (strlen(name) + 1));
   memcpy(player->name, name, strlen(name) + 1);
   player->batting = cw_box_batting_create();
-  player->num_positions = player->ph_inn = player->pr_inn = 0;
+  player->ph_inn = player->pr_inn = 0;
+  cw_box_position_list_init(&player->positions);
   player->start_position = -1;
   for (i = 0; i <= 9; i++) {
     player->fielding[i] = NULL;
@@ -165,6 +248,7 @@ static void cw_box_player_cleanup(CWBoxPlayer *player)
       free(player->fielding[i]);
     }
   }
+  cw_box_position_list_cleanup(&player->positions);
   free(player->batting);
   free(player->name);
   free(player->player_id);
@@ -211,8 +295,7 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
                "%c%c%c%c%c%c%c%c", date[0], date[1], date[2], date[3], date[5], date[6], date[8],
                date[9]);
       boxscore->slots[i][t]->batting->g = 1;
-      boxscore->slots[i][t]->num_positions++;
-      boxscore->slots[i][t]->positions[0] = app->pos;
+      cw_box_position_list_append(&boxscore->slots[i][t]->positions, app->pos);
       boxscore->slots[i][t]->start_position = app->pos;
       if (app->pos < 10) {
         boxscore->slots[i][t]->fielding[app->pos] = cw_box_fielding_create();
@@ -324,12 +407,10 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
       }
     }
 
-    boxscore->slots[sub->slot][sub->team]
-      ->positions[boxscore->slots[sub->slot][sub->team]->num_positions++] = sub->pos;
+    cw_box_position_list_append(&boxscore->slots[sub->slot][sub->team]->positions, sub->pos);
     if (sub->pos >= 11 && sub->slot == gameiter->state->dh_slot[sub->team]) {
       /* Entering as a PH or PR for a DH automatically makes the player the DH. */
-      boxscore->slots[sub->slot][sub->team]
-        ->positions[boxscore->slots[sub->slot][sub->team]->num_positions++] = 10;
+      cw_box_position_list_append(&boxscore->slots[sub->slot][sub->team]->positions, DWARE_POS_DH);
     }
 
     /* Guard against possibility of pitcher being subbed into batting
@@ -375,6 +456,32 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
 }
 
 /*
+ * Find the boxscore entry for player with ID player_id on team 'team'.
+ * If 'batter' is nonzero, searches only batting order slots, as
+ * cw_box_find_player does.
+ */
+static CWBoxPlayer *cw_box_find_team_player(CWBoxscore *boxscore, char *player_id, int team,
+                                            int batter)
+{
+  int i;
+
+  if (player_id == NULL) {
+    return NULL;
+  }
+  for (i = (batter) ? 1 : 0; i <= 9; i++) {
+    CWBoxPlayer *player = boxscore->slots[i][team];
+    while (player != NULL) {
+      if (!strcmp(player->player_id, player_id)) {
+        return player;
+      }
+      player = player->prev;
+    }
+  }
+
+  return NULL;
+}
+
+/*
  * Find the boxscore entry for player with ID player_id.
  * If batter is nonzero, search only for batting entries; this implements
  * the 'Ohtani rule' for DHes, in which a player who DHes for himself
@@ -383,24 +490,9 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
  */
 CWBoxPlayer *cw_box_find_player(CWBoxscore *boxscore, char *player_id, int batter)
 {
-  int i, t;
+  CWBoxPlayer *player = cw_box_find_team_player(boxscore, player_id, 0, batter);
 
-  if (player_id == NULL) {
-    return NULL;
-  }
-  for (t = 0; t <= 1; t++) {
-    for (i = (batter) ? 1 : 0; i <= 9; i++) {
-      CWBoxPlayer *player = boxscore->slots[i][t];
-      while (player != NULL) {
-        if (!strcmp(player->player_id, player_id)) {
-          return player;
-        }
-        player = player->prev;
-      }
-    }
-  }
-
-  return NULL;
+  return (player != NULL) ? player : cw_box_find_team_player(boxscore, player_id, 1, batter);
 }
 
 /*
@@ -1139,23 +1231,119 @@ static int cw_box_require_fields(CWGame *game, CWData *stat, char *record, int m
   return 0;
 }
 
-static void cw_box_prepend_position(CWBoxPlayer *player, int position)
+/*
+ * A position from a dline record, held until all the records of the game
+ * are read so that each player's positions can be ordered by sequence.
+ */
+typedef struct {
+  CWBoxPlayer *player;
+  int seq, pos, order;
+} CWBoxDlinePosition;
+
+static int cw_box_dline_position_compare(const void *a, const void *b)
 {
-  int i;
-  int capacity = sizeof(player->positions) / sizeof(int);
+  const CWBoxDlinePosition *x = (const CWBoxDlinePosition *) a;
+  const CWBoxDlinePosition *y = (const CWBoxDlinePosition *) b;
 
-  if (player->num_positions > 0 && player->positions[0] == position) {
-    return;
+  if (x->player != y->player) {
+    return ((uintptr_t) x->player < (uintptr_t) y->player) ? -1 : 1;
   }
+  if (x->seq != y->seq) {
+    return (x->seq < y->seq) ? -1 : 1;
+  }
+  return (x->order < y->order) ? -1 : (x->order > y->order);
+}
 
-  i = (player->num_positions < capacity) ? player->num_positions : capacity - 1;
-  for (; i > 0; i--) {
-    player->positions[i] = player->positions[i - 1];
+/*
+ * Warn about each sequence number from 1 to the highest that is missing
+ * from, or repeated in, one player's dline records, which are sorted by
+ * sequence.
+ */
+static void cw_box_check_dline_sequence(CWGame *game, CWBoxDlinePosition *dlines, int count)
+{
+  int i, j, seq;
+
+  for (i = 0, seq = 1; i < count; i = j, seq++) {
+    if (seq == dlines[i].seq - 1) {
+      fprintf(stderr, "WARNING: In %s, player '%s' has no dline with sequence %d.\n",
+              game->game_id, dlines[i].player->player_id, seq);
+    }
+    else if (seq < dlines[i].seq) {
+      fprintf(stderr, "WARNING: In %s, player '%s' has no dlines with sequences %d-%d.\n",
+              game->game_id, dlines[i].player->player_id, seq, dlines[i].seq - 1);
+    }
+    seq = dlines[i].seq;
+    j = i + 1;
+    while (j < count && dlines[j].seq == dlines[i].seq) {
+      j++;
+    }
+    if (j - i > 1) {
+      fprintf(stderr,
+              "WARNING: In %s, player '%s' has %d dlines with sequence %d; "
+              "listing them in file order.\n",
+              game->game_id, dlines[i].player->player_id, j - i, dlines[i].seq);
+    }
   }
-  player->positions[0] = position;
-  if (player->num_positions < capacity) {
-    player->num_positions++;
+}
+
+/*
+ * Set the list of positions of each player who has dline records to the
+ * positions of those records, ordered by sequence number and, among
+ * records with the same sequence number, by their order in the file.
+ */
+static void cw_box_set_dline_positions(CWGame *game, CWBoxDlinePosition *dlines, int count)
+{
+  int i, j, k;
+  CWBoxPlayer *player;
+
+  qsort(dlines, count, sizeof(CWBoxDlinePosition), cw_box_dline_position_compare);
+  for (i = 0; i < count; i = j) {
+    player = dlines[i].player;
+    j = i + 1;
+    while (j < count && dlines[j].player == player) {
+      j++;
+    }
+    cw_box_check_dline_sequence(game, dlines + i, j - i);
+    cw_box_position_list_clear(&player->positions);
+    for (k = i; k < j; k++) {
+      cw_box_position_list_append(&player->positions, dlines[k].pos);
+    }
   }
+}
+
+/*
+ * Process a phline or prline record, which puts 'position' (pinch hitter
+ * or pinch runner) at the head of the player's list of positions.
+ * Returns 0 if the record is invalid.
+ */
+static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CWData *stat,
+                                          int position)
+{
+  char *record = stat->data[0];
+  int team;
+  CWBoxPlayer *player;
+
+  if (!cw_box_require_fields(game, stat, record, 4, 4)) {
+    return 0;
+  }
+  team = cw_data_get_item_int(stat, 3);
+  if (!cw_box_validate_boxscore_value(game, record, "team", team, 0, 1)) {
+    return 0;
+  }
+  player = cw_box_find_team_player(boxscore, stat->data[1], team, 1);
+  if (player == NULL) {
+    fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in %s.\n",
+            game->game_id, stat->data[1], record);
+    return 0;
+  }
+  if (position == DWARE_POS_PH) {
+    player->ph_inn = cw_data_get_item_int(stat, 2);
+  }
+  else {
+    player->pr_inn = cw_data_get_item_int(stat, 2);
+  }
+  cw_box_position_list_prepend(&player->positions, position);
+  return 1;
 }
 
 int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
@@ -1166,10 +1354,17 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
   CWBoxEvent *event;
   CWBoxPlayer *player;
   CWBoxPitcher *pitcher;
+  CWBoxDlinePosition *dlines;
+  int num_dlines = 0, num_stats = 0;
   char *date = cw_game_info_lookup(game, "date");
 
   /* Assume games ended with the conclusion of an inning... */
   boxscore->outs_at_end = 3;
+
+  for (stat = game->first_stat; stat; stat = stat->next) {
+    num_stats++;
+  }
+  dlines = (CWBoxDlinePosition *) malloc(sizeof(CWBoxDlinePosition) * (num_stats + 1));
 
   for (stat = game->first_stat; stat; stat = stat->next) {
     if (stat->num_data == 0) {
@@ -1346,7 +1541,11 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         invalid++;
         continue;
       }
-      if (!cw_box_validate_boxscore_value(game, "dline", "sequence", seq, 1, 40)) {
+      if (seq < 1) {
+        fprintf(stderr,
+                "WARNING: In %s, invalid sequence %d in dline record "
+                "(valid values are 1 or more).\n",
+                game->game_id, seq);
         invalid++;
         continue;
       }
@@ -1354,17 +1553,18 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         invalid++;
         continue;
       }
-      player = cw_box_find_player(boxscore, stat->data[1], (pos != 1) ? 1 : 0);
+      player = cw_box_find_team_player(boxscore, stat->data[1], team, (pos != 1) ? 1 : 0);
       if (player == NULL) {
         fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in dline.\n",
                 game->game_id, stat->data[1]);
         invalid++;
         continue;
       }
-      if (player->num_positions < seq) {
-        player->num_positions = seq;
-      }
-      player->positions[seq - 1] = pos;
+      dlines[num_dlines].player = player;
+      dlines[num_dlines].seq = seq;
+      dlines[num_dlines].pos = pos;
+      dlines[num_dlines].order = num_dlines;
+      num_dlines++;
       if (player->fielding[pos] == NULL) {
         player->fielding[pos] = cw_box_fielding_create();
       }
@@ -1381,46 +1581,6 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       player->fielding[pos]->bf = -1;
       player->fielding[pos]->xi = -1;
     }
-    else if (!strcmp(stat->data[0], "phline")) {
-      if (!cw_box_require_fields(game, stat, "phline", 4, 4)) {
-        invalid++;
-        continue;
-      }
-      team = cw_data_get_item_int(stat, 3);
-      if (!cw_box_validate_boxscore_value(game, "phline", "team", team, 0, 1)) {
-        invalid++;
-        continue;
-      }
-      player = cw_box_find_player(boxscore, stat->data[1], 1);
-      if (player == NULL) {
-        fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in phline.\n",
-                game->game_id, stat->data[1]);
-        invalid++;
-        continue;
-      }
-      player->ph_inn = cw_data_get_item_int(stat, 2);
-      cw_box_prepend_position(player, DWARE_POS_PH);
-    }
-    else if (!strcmp(stat->data[0], "prline")) {
-      if (!cw_box_require_fields(game, stat, "prline", 4, 4)) {
-        invalid++;
-        continue;
-      }
-      team = cw_data_get_item_int(stat, 3);
-      if (!cw_box_validate_boxscore_value(game, "prline", "team", team, 0, 1)) {
-        invalid++;
-        continue;
-      }
-      player = cw_box_find_player(boxscore, stat->data[1], 1);
-      if (player == NULL) {
-        fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in prline.\n",
-                game->game_id, stat->data[1]);
-        invalid++;
-        continue;
-      }
-      player->pr_inn = cw_data_get_item_int(stat, 2);
-      cw_box_prepend_position(player, DWARE_POS_PR);
-    }
     else if (!strcmp(stat->data[0], "tline")) {
       if (!cw_box_require_fields(game, stat, "tline", 6, 6)) {
         invalid++;
@@ -1435,6 +1595,27 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       boxscore->er[team] = cw_data_get_item_int(stat, 3);
       boxscore->dp[team] = cw_data_get_item_int(stat, 4);
       boxscore->tp[team] = cw_data_get_item_int(stat, 5);
+    }
+  }
+
+  /* A player's positions come from his dline records, in sequence order,
+   * and a pinch hitter or runner is then put at the head of his list,
+   * whatever the order of the records in the file. */
+  cw_box_set_dline_positions(game, dlines, num_dlines);
+  free(dlines);
+  for (stat = game->first_stat; stat; stat = stat->next) {
+    if (stat->num_data == 0) {
+      continue;
+    }
+    if (!strcmp(stat->data[0], "phline")) {
+      if (!cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PH)) {
+        invalid++;
+      }
+    }
+    else if (!strcmp(stat->data[0], "prline")) {
+      if (!cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PR)) {
+        invalid++;
+      }
     }
   }
 
