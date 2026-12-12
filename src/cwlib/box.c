@@ -230,6 +230,7 @@ static CWBoxPlayer *cw_box_player_create(char *player_id, char *name)
   memcpy(player->name, name, strlen(name) + 1);
   player->batting = cw_box_batting_create();
   player->ph_inn = player->pr_inn = 0;
+  player->ph_batting = player->pr_batting = NULL;
   cw_box_position_list_init(&player->positions);
   player->start_position = -1;
   for (i = 0; i <= 9; i++) {
@@ -249,6 +250,8 @@ static void cw_box_player_cleanup(CWBoxPlayer *player)
     }
   }
   cw_box_position_list_cleanup(&player->positions);
+  free(player->pr_batting);
+  free(player->ph_batting);
   free(player->batting);
   free(player->name);
   free(player->player_id);
@@ -1312,18 +1315,55 @@ static void cw_box_set_dline_positions(CWGame *game, CWBoxDlinePosition *dlines,
 }
 
 /*
+ * Read the batting fields of a bline or phline record, starting at 'first':
+ * AB, R, H, 2B, 3B, HR, RBI, SH, SF, HBP, BB, IBB, SO, SB, CS, GDP, XI.
+ * Statistics the record does not give are set to -1.
+ */
+static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int first)
+{
+  batting->pa = -1;
+  batting->ab = cw_data_get_item_int(stat, first);
+  batting->r = cw_data_get_item_int(stat, first + 1);
+  batting->h = cw_data_get_item_int(stat, first + 2);
+  batting->b2 = cw_data_get_item_int(stat, first + 3);
+  batting->b3 = cw_data_get_item_int(stat, first + 4);
+  batting->hr = cw_data_get_item_int(stat, first + 5);
+  batting->hrslam = -1;
+  batting->bi = cw_data_get_item_int(stat, first + 6);
+  batting->bi2out = -1;
+  batting->sh = cw_data_get_item_int(stat, first + 7);
+  batting->sf = cw_data_get_item_int(stat, first + 8);
+  batting->hp = cw_data_get_item_int(stat, first + 9);
+  batting->bb = cw_data_get_item_int(stat, first + 10);
+  batting->ibb = cw_data_get_item_int(stat, first + 11);
+  batting->so = cw_data_get_item_int(stat, first + 12);
+  batting->sb = cw_data_get_item_int(stat, first + 13);
+  batting->cs = cw_data_get_item_int(stat, first + 14);
+  batting->gdp = cw_data_get_item_int(stat, first + 15);
+  batting->xi = cw_data_get_item_int(stat, first + 16);
+  batting->lisp = -1;
+  batting->movedup = -1;
+}
+
+/*
  * Process a phline or prline record, which puts 'position' (pinch hitter
  * or pinch runner) at the head of the player's list of positions.
+ * After the player, inning and team, the record carries the statistics of
+ * the appearance, which are kept in the player's 'ph_batting' or
+ * 'pr_batting': the batting fields of a bline for a phline, and runs,
+ * stolen bases and caught stealing for a prline.
  * Returns 0 if the record is invalid.
  */
 static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CWData *stat,
                                           int position)
 {
   char *record = stat->data[0];
+  int num_fields = (position == DWARE_POS_PH) ? 21 : 7;
   int team;
   CWBoxPlayer *player;
+  CWBoxBatting **batting;
 
-  if (!cw_box_require_fields(game, stat, record, 4, 4)) {
+  if (!cw_box_require_fields(game, stat, record, num_fields, num_fields)) {
     return 0;
   }
   team = cw_data_get_item_int(stat, 3);
@@ -1336,11 +1376,22 @@ static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CW
             game->game_id, stat->data[1], record);
     return 0;
   }
+  batting = (position == DWARE_POS_PH) ? &player->ph_batting : &player->pr_batting;
+  if (*batting != NULL) {
+    fprintf(stderr, "WARNING: In %s, more than one %s record for player '%s'; using the first.\n",
+            game->game_id, record, stat->data[1]);
+    return 1;
+  }
+  *batting = cw_box_batting_create();
   if (position == DWARE_POS_PH) {
     player->ph_inn = cw_data_get_item_int(stat, 2);
+    cw_box_read_batting_fields(*batting, stat, 4);
   }
   else {
     player->pr_inn = cw_data_get_item_int(stat, 2);
+    (*batting)->r = cw_data_get_item_int(stat, 4);
+    (*batting)->sb = cw_data_get_item_int(stat, 5);
+    (*batting)->cs = cw_data_get_item_int(stat, 6);
   }
   cw_box_position_list_prepend(&player->positions, position);
   return 1;
@@ -1423,55 +1474,34 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         boxscore->slots[slot][team] = player;
       }
 
-      player->batting->pa = -1;
-      player->batting->ab = cw_data_get_item_int(stat, 5);
-      player->batting->r = cw_data_get_item_int(stat, 6);
+      cw_box_read_batting_fields(player->batting, stat, 5);
       boxscore->score[team] += player->batting->r;
-      player->batting->h = cw_data_get_item_int(stat, 7);
       boxscore->hits[team] += player->batting->h;
-      player->batting->b2 = cw_data_get_item_int(stat, 8);
       for (i = 1; i <= player->batting->b2; i++) {
         cw_box_add_event(&(boxscore->b2_list), -1, -1, 2, player->player_id, "");
       }
-      player->batting->b3 = cw_data_get_item_int(stat, 9);
       for (i = 1; i <= player->batting->b3; i++) {
         cw_box_add_event(&(boxscore->b3_list), -1, -1, 2, player->player_id, "");
       }
-      player->batting->hr = cw_data_get_item_int(stat, 10);
       for (i = 1; i <= player->batting->hr; i++) {
         cw_box_add_event(&(boxscore->hr_list), -1, -1, 2, player->player_id, "");
       }
-      player->batting->hrslam = -1;
-      player->batting->bi = cw_data_get_item_int(stat, 11);
-      player->batting->bi2out = -1;
-      player->batting->sh = cw_data_get_item_int(stat, 12);
       for (i = 1; i <= player->batting->sh; i++) {
         cw_box_add_event(&(boxscore->sh_list), -1, -1, 2, player->player_id, "");
       }
-      player->batting->sf = cw_data_get_item_int(stat, 13);
       for (i = 1; i <= player->batting->sf; i++) {
         cw_box_add_event(&(boxscore->sf_list), -1, -1, 2, player->player_id, "");
       }
-      player->batting->hp = cw_data_get_item_int(stat, 14);
-      player->batting->bb = cw_data_get_item_int(stat, 15);
-      player->batting->ibb = cw_data_get_item_int(stat, 16);
-      player->batting->so = cw_data_get_item_int(stat, 17);
-      player->batting->sb = cw_data_get_item_int(stat, 18);
       for (i = 1; i <= player->batting->sb; i++) {
         event = cw_box_add_event(&(boxscore->sb_list), -1, -1, 2, player->player_id, "", "");
         event->runners = -1;
         event->pickoff = -1;
       }
-      player->batting->cs = cw_data_get_item_int(stat, 19);
       for (i = 1; i <= player->batting->cs; i++) {
         event = cw_box_add_event(&(boxscore->cs_list), -1, -1, 2, player->player_id, "", "");
         event->runners = -1;
         event->pickoff = -1;
       }
-      player->batting->gdp = cw_data_get_item_int(stat, 20);
-      player->batting->xi = cw_data_get_item_int(stat, 21);
-      player->batting->lisp = -1;
-      player->batting->movedup = -1;
     }
     else if (!strcmp(stat->data[0], "pline")) {
       if (!cw_box_require_fields(game, stat, "pline", 21, 21)) {
