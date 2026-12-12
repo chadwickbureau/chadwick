@@ -153,6 +153,9 @@ typedef struct cw_gameiter_struct {
   CWEventData *event_data;
   int parse_ok; /* Nonzero if last event did not parse */
   CWGameState *state;
+  /* The pitches of the latest event in the current plate appearance that
+   * has any, or NULL if none does (see cw_gameiter_event_pitches) */
+  char *pa_pitches;
 } CWGameIterator;
 
 /*
@@ -183,6 +186,21 @@ void cw_gameiter_reset(CWGameIterator *gameiter);
  * Move forward one event
  */
 void cw_gameiter_next(CWGameIterator *gameiter);
+
+/*
+ * Returns the pitches of the current event that are its own, as a pointer
+ * into the event's pitch string
+ *
+ * In a properly formatted DiamondWare file, after a non-batter event,
+ * the full pitch string for the plate appearance is repeated with a "."
+ * marking non-batter events.  When this is the case, this function returns
+ * just the suffix of new pitches.
+ *
+ * As a fallback, if this is not the case, this function returns pitches
+ * after the final "." in the string, if present; if no "." is present,
+ * returns the entire pitch string.
+ */
+char *cw_gameiter_event_pitches(CWGameIterator *gameiter);
 
 /*
  * Compute the eventual "fate" of the runner on 'base'

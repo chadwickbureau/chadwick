@@ -908,7 +908,7 @@ char *cwbox_print_sml_pitch(XMLNode *action, XMLNode *node, char *pitch)
 }
 
 static void cwbox_action_baseball_play(XMLNode *parent, CWGameIterator *gameiter,
-                                       CWRoster *visitors, CWRoster *home, int seq, int new_pa)
+                                       CWRoster *visitors, CWRoster *home, int seq)
 {
   XMLNode *node = NULL;
   char batHand, *battedBallType;
@@ -1037,25 +1037,11 @@ static void cwbox_action_baseball_play(XMLNode *parent, CWGameIterator *gameiter
                            gameiter->state->score[1 - gameiter->state->batting_team]);
   }
 
-  /* Pitches here */
-  /* Earlier versions checked for whether the "info,pitches" field
-   * read "pitches."  However, some files aren't marked as having pitches,
-   * but do have pitches for some plate appearances; and, some are marked
-   * as having pitches, but clearly only have incomplete pitch data.
-   * So, we ignore the info,pitches field, and simply report what the
-   * event file has.
-   */
   {
     XMLNode *pitch;
-    char *pitches = gameiter->event->pitches;
     char *c;
 
-    if (!new_pa) {
-      /* Skip pitches in previous event */
-      pitches += strlen(gameiter->event->prev->pitches);
-    }
-
-    for (c = pitches; *c != '\0'; c++) {
+    for (c = cw_gameiter_event_pitches(gameiter); *c != '\0'; c++) {
       if (*c == '.' || *c == '>' || *c == '1' || *c == '2' || *c == '3' || *c == '+') {
         continue;
       }
@@ -1244,7 +1230,6 @@ static void cwbox_actions(XMLNode *parent, CWGame *game, CWBoxscore *boxscore, C
   XMLNode *actionNode = NULL, *node = NULL;
   CWGameIterator *gameiter = cw_gameiter_create(game);
   int seq = 1;
-  int new_pa = 1; /* Nonzero if current event starts a new PA */
 
   actionNode = xml_node_open(parent, "event-actions");
   node = xml_node_open(actionNode, "event-actions-baseball");
@@ -1261,15 +1246,7 @@ static void cwbox_actions(XMLNode *parent, CWGame *game, CWBoxscore *boxscore, C
     }
 
     if (strcmp(gameiter->event->event_text, "NP") != 0) {
-      cwbox_action_baseball_play(node, gameiter, visitors, home, seq++, new_pa);
-
-      if (cw_event_is_batter(gameiter->event_data) ||
-          gameiter->state->outs + cw_event_outs_on_play(gameiter->event_data) >= 3) {
-        new_pa = 1;
-      }
-      else {
-        new_pa = 0;
-      }
+      cwbox_action_baseball_play(node, gameiter, visitors, home, seq++);
     }
 
     while (sub != NULL) {

@@ -784,6 +784,7 @@ void cw_gameiter_reset(CWGameIterator *gameiter)
   char *date = cw_game_info_lookup(gameiter->game, "date");
 
   gameiter->event = gameiter->game->first_event;
+  gameiter->pa_pitches = NULL;
 
   cw_gamestate_cleanup(gameiter->state);
   cw_gamestate_initialize(gameiter->state);
@@ -839,6 +840,7 @@ CWGameIterator *cw_gameiter_copy(CWGameIterator *orig_gameiter)
 
   gameiter->parse_ok = orig_gameiter->parse_ok;
   gameiter->state = cw_gamestate_copy(orig_gameiter->state);
+  gameiter->pa_pitches = orig_gameiter->pa_pitches;
 
   return gameiter;
 }
@@ -876,9 +878,30 @@ static void cw_gameiter_process_comments(CWGameIterator *gameiter)
   }
 }
 
+char *cw_gameiter_event_pitches(CWGameIterator *gameiter)
+{
+  char *pitches = gameiter->event->pitches;
+  char *period;
+  size_t length;
+
+  if (gameiter->pa_pitches != NULL) {
+    length = strlen(gameiter->pa_pitches);
+    if (!strncmp(pitches, gameiter->pa_pitches, length)) {
+      pitches += length;
+      return (*pitches == '.') ? pitches + 1 : pitches;
+    }
+  }
+  period = strrchr(pitches, '.');
+  return (period != NULL) ? period + 1 : pitches;
+}
+
 void cw_gameiter_next(CWGameIterator *gameiter)
 {
   int base;
+
+  if (gameiter->event->pitches[0] != '\0') {
+    gameiter->pa_pitches = gameiter->event->pitches;
+  }
 
   if (strcmp(gameiter->event->event_text, "NP") != 0) {
     cw_gamestate_update(gameiter->state, gameiter->event->batter, gameiter->event_data);
@@ -971,6 +994,9 @@ void cw_gameiter_next(CWGameIterator *gameiter)
       }
       */
     }
+  }
+  if (gameiter->state->is_new_pa) {
+    gameiter->pa_pitches = NULL;
   }
 }
 

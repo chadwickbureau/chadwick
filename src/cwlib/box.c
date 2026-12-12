@@ -616,7 +616,7 @@ static void cw_box_cleanup_event_list(CWBoxEvent **list)
  * Update pitch stats with current event.
  * This is called even for NP events, as pitches may occur prior to a
  * substitution.
- * Only counts pitches following the last period in the pitch string.
+ * Only counts the event's own pitches (see cw_gameiter_event_pitches).
  */
 static void cw_box_pitch_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 {
@@ -649,15 +649,7 @@ static void cw_box_pitch_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     return;
   }
 
-  pitch = strrchr(gameiter->event->pitches, '.');
-  if (pitch == NULL) {
-    pitch = gameiter->event->pitches;
-  }
-  else {
-    /* start from the first pitch after the last period */
-    pitch++;
-  }
-
+  pitch = cw_gameiter_event_pitches(gameiter);
   while (*pitch != '\0') {
     if (cw_pitch_ball_thrown(*pitch)) {
       player->batting->pitches++;
