@@ -247,7 +247,7 @@ DECLARE_FIELDFUNC(cwevent_res_batter_hand)
                                (gameiter->event->batting_team == 0) ? home : visitors));
 }
 
-inline int cwevent_fielder_id(CWBuffer *buffer, CWGameIterator *gameiter, int position)
+static inline int cwevent_fielder_id(CWBuffer *buffer, CWGameIterator *gameiter, int position)
 {
   return cw_buffer_emit_string(
     buffer, gameiter->state->fielders[position][1 - gameiter->state->batting_team], 8);
@@ -348,7 +348,7 @@ DECLARE_FIELDFUNC(cwevent_right_fielder)
   return cwevent_fielder_id(buffer, gameiter, 9);
 }
 
-inline int cwevent_runner_id(CWBuffer *buffer, CWGameIterator *gameiter, int base)
+static inline int cwevent_runner_id(CWBuffer *buffer, CWGameIterator *gameiter, int base)
 {
   return cw_buffer_emit_string(buffer, gameiter->state->runners[base].runner, 8);
 }
