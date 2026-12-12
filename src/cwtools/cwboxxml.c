@@ -71,24 +71,24 @@ void cwbox_xml_player(CWGame *game, CWBoxPlayer *player, int slot, int seq, CWRo
          player->player_id, (bio) ? bio->last_name : "", (bio) ? bio->first_name : "", slot, seq);
 
   printf("pos=\"");
-  if (player->ph_inn > 0 && player->positions[0] != 11) {
+  if (player->ph_inn > 0 && player->positions.entries[0] != 11) {
     printf("h");
   }
-  else if (player->pr_inn > 0 && player->positions[0] != 12) {
+  else if (player->pr_inn > 0 && player->positions.entries[0] != 12) {
     printf("r");
   }
-  for (pos = 0; pos < player->num_positions; pos++) {
-    if (player->positions[pos] == 10) {
+  for (pos = 0; pos < player->positions.count; pos++) {
+    if (player->positions.entries[pos] == 10) {
       printf("d");
     }
-    else if (player->positions[pos] == 11) {
+    else if (player->positions.entries[pos] == 11) {
       printf("h");
     }
-    else if (player->positions[pos] == 12) {
+    else if (player->positions.entries[pos] == 12) {
       printf("r");
     }
     else {
-      printf("%d", player->positions[pos]);
+      printf("%d", player->positions.entries[pos]);
     }
   }
   printf("\" ");
@@ -128,7 +128,7 @@ void cwbox_xml_player(CWGame *game, CWBoxPlayer *player, int slot, int seq, CWRo
     printf("outs=\"%d\" po=\"%d\" a=\"%d\" e=\"%d\" dp=\"%d\" tp=\"%d\" ",
            player->fielding[pos]->outs, player->fielding[pos]->po, player->fielding[pos]->a,
            player->fielding[pos]->e, player->fielding[pos]->dp, player->fielding[pos]->tp);
-    if (player->positions[pos] == 2) {
+    if (pos == 2) {
       printf("pb=\"%d\" ", player->fielding[pos]->pb);
     }
     printf("bip=\"%d\" bf=\"%d\" ", player->fielding[pos]->bip, player->fielding[pos]->bf);

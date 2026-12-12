@@ -46,17 +46,17 @@ static void cwbox_player_metadata(XMLNode *parent, CWBoxPlayer *player, int slot
 
   node = xml_node_open(parent, "player-metadata");
 
-  if (player->positions[0] == 10) {
+  if (player->positions.entries[0] == 10) {
     xml_node_attribute(node, "position-event", "dh");
   }
-  else if (player->positions[0] == 11 || player->ph_inn > 0) {
+  else if (player->positions.entries[0] == 11 || player->ph_inn > 0) {
     xml_node_attribute(node, "position-event", "ph");
   }
-  else if (player->positions[0] == 12 || player->pr_inn > 0) {
+  else if (player->positions.entries[0] == 12 || player->pr_inn > 0) {
     xml_node_attribute(node, "position-event", "pr");
   }
   else {
-    xml_node_attribute_int(node, "position-event", player->positions[0]);
+    xml_node_attribute_int(node, "position-event", player->positions.entries[0]);
   }
 
   xml_node_attribute(node, "player-key", player->player_id);

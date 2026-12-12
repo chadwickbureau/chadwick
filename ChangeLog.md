@@ -16,6 +16,14 @@
 - Player IDs of baserunners, and of the pitcher and catcher charged with them, were held in
   fixed buffers characters, so a longer ID was truncated.
 - Made boxscore event file validation more strict (#3)
+- Interpret position sequences in boxscore event files ordinally; missing or duplicated sequences
+  are reported as warnings.
+- In a boxscore event file, a `phline` or `prline` record that came before the player's `dline`
+  records lost the player's `ph` or `pr` entry in his list of positions.
+- In a boxscore event file, `dline`, `phline` and `prline` records were matched to a player
+  without regard to their team, incorrectly crediting a player who appeared for both teams.
+- `cwbox -X` wrote the `pb` attribute of a fielding entry according to an unrelated entry in the
+  player's list of positions; it is now written for the catcher's fielding entry.
 
 # [0.11.0] - 2026-09-10
 
