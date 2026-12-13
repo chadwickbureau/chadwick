@@ -26,6 +26,8 @@
 
 #include <stdio.h>
 
+#include "output.h"
+
 /*
  * This file defines a simple API for efficiently generating XML output,
  * with a very small overhead relative to simple printf()s.
@@ -51,27 +53,26 @@
 typedef struct xml_node_struct {
   int depth, open, has_children;
   char *name, *indent;
-  FILE *f;
+  CWOutput *output;
   struct xml_node_struct *next;
 } XMLNode;
 
 typedef struct xml_doc {
-  FILE *f;
+  CWOutput *output;
   struct xml_node_struct *root;
 } XMLDoc;
 
 /*
  * Create a new XML document outputter, with root element 'root',
- * outputting to file 'f'.  Note that 'root' is simply kept as a
+ * writing to 'output'.  Note that 'root' is simply kept as a
  * pointer internally, so it should not be allocated or overwritten
  * during the life of the document.
  */
-XMLDoc *xml_document_create(FILE *f, char *root);
+XMLDoc *xml_document_create(CWOutput *output, char *root);
 
 /*
  * Closes any open nodes in the document, and cleans up memory allocated
- * for the document.  The XMLDoc structure itself is freed, but the
- * associated file is not closed.
+ * for the document.  The XMLDoc structure itself is freed.
  */
 void xml_document_cleanup(XMLDoc *doc);
 

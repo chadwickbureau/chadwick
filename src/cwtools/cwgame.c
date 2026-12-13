@@ -29,7 +29,8 @@
 #include <ctype.h>
 
 #include "cwlib/chadwick.h"
-#include "buffer.h"
+#include "recwriter.h"
+#include "output.h"
 
 /*************************************************************************
  * Global variables for command-line options
@@ -71,20 +72,20 @@ int date_format = CWGAME_DATE_NOSLASH_FULL;
 /* Auxiliary function: negative numbers in the boxscore structure
  * correspond to nulls, which should be rendered as blanks in output.
  */
-static inline int cwgame_print_integer_or_null(CWBuffer *buffer, int value)
+static inline int cwgame_print_integer_or_null(CWRecordWriter *writer, int value)
 {
   if (value >= 0) {
-    return cw_buffer_emit(buffer, "%d", value);
+    return cw_recwriter_emit(writer, "%d", value);
   }
-  return cw_buffer_emit(buffer, "%s", "");
+  return cw_recwriter_emit(writer, "%s", "");
 }
 
-static inline int cwgame_print_string_or_null(CWBuffer *buffer, char *value, int width)
+static inline int cwgame_print_string_or_null(CWRecordWriter *writer, char *value, int width)
 {
   if (value) {
-    return cw_buffer_emit_string(buffer, value, width);
+    return cw_recwriter_emit_string(writer, value, width);
   }
-  return cw_buffer_emit_string(buffer, "", width);
+  return cw_recwriter_emit_string(writer, "", width);
 }
 
 static int cwgame_info_number(CWInfoValue value, int absent, int unknown)
@@ -169,10 +170,10 @@ char *cwgame_game_find_name(CWGame *game, char *player_id)
 }
 
 /* Auxiliary function: find a player's bio entry and print his
- * first and last names to the buffer
+ * first and last names to the record
  */
-int cwgame_find_player_name(CWGame *game, CWBuffer *buffer, char *player_id, CWRoster *visitors,
-                            CWRoster *home)
+int cwgame_find_player_name(CWGame *game, CWRecordWriter *writer, char *player_id,
+                            CWRoster *visitors, CWRoster *home)
 {
   CWPlayer *bio = NULL;
   if (visitors) {
@@ -182,17 +183,18 @@ int cwgame_find_player_name(CWGame *game, CWBuffer *buffer, char *player_id, CWR
     bio = cw_roster_player_find(home, player_id);
   }
   if (bio) {
-    return cw_buffer_emit(buffer, "\"%s %s\"", bio->first_name, bio->last_name);
+    return cw_recwriter_emit(writer, "\"%s %s\"", bio->first_name, bio->last_name);
   }
   else {
-    return cw_buffer_emit(buffer, "\"%s\"", cwgame_game_find_name(game, player_id));
+    return cw_recwriter_emit(writer, "\"%s\"", cwgame_game_find_name(game, player_id));
   }
 }
 
 /*
  * typedef to declare the pointer-to-function type
  */
-typedef int (*field_func)(CWBuffer *, CWGameIterator *, CWBoxscore *, CWRoster *, CWRoster *);
+typedef int (*field_func)(CWRecordWriter *, CWGameIterator *, CWBoxscore *, CWRoster *,
+                          CWRoster *);
 
 /*
  * convenient structure to hold all information relating to a field
@@ -208,13 +210,13 @@ typedef struct field_struct {
  */
 
 #define DECLARE_FIELDFUNC(funcname)                                                               \
-  int funcname(CWBuffer *buffer, CWGameIterator *gameiter, CWBoxscore *box, CWRoster *visitors,   \
-               CWRoster *home)
+  int funcname(CWRecordWriter *writer, CWGameIterator *gameiter, CWBoxscore *box,                 \
+               CWRoster *visitors, CWRoster *home)
 
 /* Field 0 */
 DECLARE_FIELDFUNC(cwgame_game_id)
 {
-  return cw_buffer_emit_string(buffer, gameiter->game->game_id, 12);
+  return cw_recwriter_emit_string(writer, gameiter->game->game_id, 12);
 }
 
 /* Field 1 */
@@ -224,25 +226,27 @@ DECLARE_FIELDFUNC(cwgame_date)
 
   switch (date_format) {
   case CWGAME_DATE_SLASH_FULL:
-    return cw_buffer_emit(buffer, (ascii) ? "\"%c%c/%c%c/%c%c%c%c\"" : "%c%c/%c%c/%c%c%c%c",
-                          date[5], date[6], date[8], date[9], date[0], date[1], date[2], date[3]);
+    return cw_recwriter_emit(writer, (ascii) ? "\"%c%c/%c%c/%c%c%c%c\"" : "%c%c/%c%c/%c%c%c%c",
+                             date[5], date[6], date[8], date[9], date[0], date[1], date[2],
+                             date[3]);
   case CWGAME_DATE_SLASH_PARTIAL:
-    return cw_buffer_emit(buffer, (ascii) ? "\"%c%c/%c%c/%c%c\"" : "%c%c/%c%c/%c%c", date[5],
-                          date[6], date[8], date[9], date[2], date[3]);
+    return cw_recwriter_emit(writer, (ascii) ? "\"%c%c/%c%c/%c%c\"" : "%c%c/%c%c/%c%c", date[5],
+                             date[6], date[8], date[9], date[2], date[3]);
   case CWGAME_DATE_NOSLASH_PARTIAL:
-    return cw_buffer_emit(buffer, (ascii) ? "\"%c%c%c%c%c%c\"" : "%c%c%c%c%c%c", date[2], date[3],
-                          date[5], date[6], date[8], date[9]);
+    return cw_recwriter_emit(writer, (ascii) ? "\"%c%c%c%c%c%c\"" : "%c%c%c%c%c%c", date[2],
+                             date[3], date[5], date[6], date[8], date[9]);
   case CWGAME_DATE_NOSLASH_FULL:
   default:
-    return cw_buffer_emit(buffer, (ascii) ? "\"%c%c%c%c%c%c%c%c\"" : "%c%c%c%c%c%c%c%c", date[0],
-                          date[1], date[2], date[3], date[5], date[6], date[8], date[9]);
+    return cw_recwriter_emit(writer, (ascii) ? "\"%c%c%c%c%c%c%c%c\"" : "%c%c%c%c%c%c%c%c",
+                             date[0], date[1], date[2], date[3], date[5], date[6], date[8],
+                             date[9]);
   }
 }
 
 /* Field 2 */
 DECLARE_FIELDFUNC(cwgame_number)
 {
-  return cw_buffer_emit_int(buffer, cw_game_info_number(gameiter->game), 5);
+  return cw_recwriter_emit_int(writer, cw_game_info_number(gameiter->game), 5);
 }
 
 /* Field 3 */
@@ -255,7 +259,7 @@ DECLARE_FIELDFUNC(cwgame_day_of_week)
   char *date = cw_game_info_lookup(gameiter->game, "date");
 
   if (date == NULL) {
-    cw_buffer_emit_string(buffer, "", 9);
+    cw_recwriter_emit_string(writer, "", 9);
     return 0;
   }
   sscanf(date, "%d/%d/%d", &year, &month, &day);
@@ -264,139 +268,139 @@ DECLARE_FIELDFUNC(cwgame_day_of_week)
     year += 1900;
   }
 
-  return cw_buffer_emit_string(buffer, day_names[get_day_of_week(month, day, year)], 9);
+  return cw_recwriter_emit_string(writer, day_names[get_day_of_week(month, day, year)], 9);
 }
 
 /* Field 4 */
 DECLARE_FIELDFUNC(cwgame_start_time)
 {
-  return cw_buffer_emit_int(buffer,
-                            cwgame_info_number(cw_game_info_start_time(gameiter->game), 0, 0), 4);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_start_time(gameiter->game), 0, 0), 4);
 }
 
 /* Field 5 */
 DECLARE_FIELDFUNC(cwgame_use_dh)
 {
   char *tmp;
-  return cw_buffer_emit(buffer, (ascii) ? "\"%c\"" : "%c",
-                        (tmp = cw_game_info_lookup(gameiter->game, "usedh"))
-                          ? ((!strcmp(tmp, "true")) ? 'T' : 'F')
-                          : 'F');
+  return cw_recwriter_emit(writer, (ascii) ? "\"%c\"" : "%c",
+                           (tmp = cw_game_info_lookup(gameiter->game, "usedh"))
+                             ? ((!strcmp(tmp, "true")) ? 'T' : 'F')
+                             : 'F');
 }
 
 /* Field 6 */
 DECLARE_FIELDFUNC(cwgame_day_night)
 {
   CWInfoValue daynight = cw_game_info_day_night(gameiter->game);
-  return cw_buffer_emit(buffer, (ascii) ? "\"%c\"" : "%c",
-                        (daynight.status == CW_INFO_VALID && daynight.value == 2) ? 'N' : 'D');
+  return cw_recwriter_emit(writer, (ascii) ? "\"%c\"" : "%c",
+                           (daynight.status == CW_INFO_VALID && daynight.value == 2) ? 'N' : 'D');
 }
 
 /* Field 7 */
 DECLARE_FIELDFUNC(cwgame_visitors)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
 }
 
 /* Field 8 */
 DECLARE_FIELDFUNC(cwgame_home)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
 }
 
 /* Field 9 */
 DECLARE_FIELDFUNC(cwgame_site)
 {
   CWInfoValue site = cw_game_info_site(gameiter->game);
-  return cwgame_print_string_or_null(buffer, (site.status == CW_INFO_VALID) ? site.text : NULL, 5);
+  return cwgame_print_string_or_null(writer, (site.status == CW_INFO_VALID) ? site.text : NULL, 5);
 }
 
 /* Field 10 */
 DECLARE_FIELDFUNC(cwgame_visitors_pitcher)
 {
   CWAppearance *app = cw_game_starter_find_by_position(gameiter->game, 0, 1);
-  return cw_buffer_emit_string(buffer, (app) ? app->player_id : "", 8);
+  return cw_recwriter_emit_string(writer, (app) ? app->player_id : "", 8);
 }
 
 /* Field 11 */
 DECLARE_FIELDFUNC(cwgame_home_pitcher)
 {
   CWAppearance *app = cw_game_starter_find_by_position(gameiter->game, 1, 1);
-  return cw_buffer_emit_string(buffer, (app) ? app->player_id : "", 8);
+  return cw_recwriter_emit_string(writer, (app) ? app->player_id : "", 8);
 }
 
 /* Field 12 */
 DECLARE_FIELDFUNC(cwgame_umpire_home)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "umphome"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "umphome"), 30);
 }
 
 /* Field 13 */
 DECLARE_FIELDFUNC(cwgame_umpire_1b)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "ump1b"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "ump1b"), 30);
 }
 
 /* Field 14 */
 DECLARE_FIELDFUNC(cwgame_umpire_2b)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "ump2b"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "ump2b"), 30);
 }
 
 /* Field 15 */
 DECLARE_FIELDFUNC(cwgame_umpire_3b)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "ump3b"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "ump3b"), 30);
 }
 
 /* Field 16 */
 DECLARE_FIELDFUNC(cwgame_umpire_lf)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "umplf"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "umplf"), 30);
 }
 
 /* Field 17 */
 DECLARE_FIELDFUNC(cwgame_umpire_rf)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "umprf"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "umprf"), 30);
 }
 
 /* Field 18 */
 DECLARE_FIELDFUNC(cwgame_attendance)
 {
-  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
-                        cwgame_info_number(cw_game_info_attendance(gameiter->game), 0, -1));
+  return cw_recwriter_emit(writer, (ascii) ? "%d" : "%5d",
+                           cwgame_info_number(cw_game_info_attendance(gameiter->game), 0, -1));
 }
 
 /* Field 19 */
 DECLARE_FIELDFUNC(cwgame_scorer)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "scorer"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "scorer"), 30);
 }
 
 /* Field 20 */
 DECLARE_FIELDFUNC(cwgame_translator)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "translator"),
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "translator"),
                                      30);
 }
 
 /* Field 21 */
 DECLARE_FIELDFUNC(cwgame_inputter)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "inputter"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "inputter"), 30);
 }
 
 /* Field 22 */
 DECLARE_FIELDFUNC(cwgame_inputtime)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "inputtime"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "inputtime"), 30);
 }
 
 /* Field 23 */
 DECLARE_FIELDFUNC(cwgame_edittime)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "edittime"), 30);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "edittime"), 30);
 }
 
 /* Field 24 */
@@ -404,8 +408,8 @@ DECLARE_FIELDFUNC(cwgame_howscored)
 {
   static CWLookup table[] = {{0, "unknown"}, {1, "park"}, {2, "tv"}, {3, "radio"}, {-1, ""}};
 
-  return cw_buffer_emit_int(
-    buffer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "howscored"), table), 1);
+  return cw_recwriter_emit_int(
+    writer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "howscored"), table), 1);
 }
 
 /* Field 25 */
@@ -413,56 +417,57 @@ DECLARE_FIELDFUNC(cwgame_pitches)
 {
   static CWLookup table[] = {{0, "unknown"}, {1, "pitches"}, {2, "count"}, {0, "none"}, {-1, ""}};
 
-  return cw_buffer_emit_int(
-    buffer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "pitches"), table), 1);
+  return cw_recwriter_emit_int(
+    writer, cwgame_lookup(cw_game_info_lookup(gameiter->game, "pitches"), table), 1);
 }
 
 /* Field 26 */
 DECLARE_FIELDFUNC(cwgame_temperature)
 {
-  return cw_buffer_emit_int(buffer,
-                            cwgame_info_number(cw_game_info_temperature(gameiter->game), 0, 0), 3);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_temperature(gameiter->game), 0, 0), 3);
 }
 
 /* Field 27 */
 DECLARE_FIELDFUNC(cwgame_wind_direction)
 {
-  return cw_buffer_emit_int(
-    buffer, cwgame_info_number(cw_game_info_wind_direction(gameiter->game), 0, 0), 1);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_wind_direction(gameiter->game), 0, 0), 1);
 }
 
 /* Field 28 */
 DECLARE_FIELDFUNC(cwgame_wind_speed)
 {
-  return cw_buffer_emit_int(buffer,
-                            cwgame_info_number(cw_game_info_wind_speed(gameiter->game), 0, -1), 2);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_wind_speed(gameiter->game), 0, -1), 2);
 }
 
 /* Field 29 */
 DECLARE_FIELDFUNC(cwgame_field_condition)
 {
-  return cw_buffer_emit_int(
-    buffer, cwgame_info_number(cw_game_info_field_condition(gameiter->game), 0, 0), 1);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_field_condition(gameiter->game), 0, 0), 1);
 }
 
 /* Field 30 */
 DECLARE_FIELDFUNC(cwgame_precipitation)
 {
-  return cw_buffer_emit_int(
-    buffer, cwgame_info_number(cw_game_info_precipitation(gameiter->game), 0, 0), 1);
+  return cw_recwriter_emit_int(
+    writer, cwgame_info_number(cw_game_info_precipitation(gameiter->game), 0, 0), 1);
 }
 
 /* Field 31 */
 DECLARE_FIELDFUNC(cwgame_sky)
 {
-  return cw_buffer_emit_int(buffer, cwgame_info_number(cw_game_info_sky(gameiter->game), 0, 0), 1);
+  return cw_recwriter_emit_int(writer, cwgame_info_number(cw_game_info_sky(gameiter->game), 0, 0),
+                               1);
 }
 
 /* Field 32 */
 DECLARE_FIELDFUNC(cwgame_time_of_game)
 {
-  return cw_buffer_emit(buffer, (ascii) ? "%d" : "%5d",
-                        cwgame_info_number(cw_game_info_time_of_game(gameiter->game), 0, -1));
+  return cw_recwriter_emit(writer, (ascii) ? "%d" : "%5d",
+                           cwgame_info_number(cw_game_info_time_of_game(gameiter->game), 0, -1));
 }
 
 /* Field 33 */
@@ -470,7 +475,7 @@ DECLARE_FIELDFUNC(cwgame_innings)
 {
   int i;
   if (gameiter->game->first_event != NULL) {
-    return cw_buffer_emit_int(buffer, gameiter->state->inning, 2);
+    return cw_recwriter_emit_int(writer, gameiter->state->inning, 2);
   }
   else {
     for (i = 1; i < 50; i++) {
@@ -478,54 +483,54 @@ DECLARE_FIELDFUNC(cwgame_innings)
         break;
       }
     }
-    return cw_buffer_emit_int(buffer, i - 1, 2);
+    return cw_recwriter_emit_int(writer, i - 1, 2);
   }
 }
 
 /* Field 34 */
 DECLARE_FIELDFUNC(cwgame_visitor_score)
 {
-  return cw_buffer_emit_int(buffer, box->score[0], 2);
+  return cw_recwriter_emit_int(writer, box->score[0], 2);
 }
 
 /* Field 35 */
 DECLARE_FIELDFUNC(cwgame_home_score)
 {
-  return cw_buffer_emit_int(buffer, box->score[1], 2);
+  return cw_recwriter_emit_int(writer, box->score[1], 2);
 }
 
 /* Field 36 */
 DECLARE_FIELDFUNC(cwgame_visitor_hits)
 {
-  return cw_buffer_emit_int(buffer, box->hits[0], 2);
+  return cw_recwriter_emit_int(writer, box->hits[0], 2);
 }
 
 /* Field 37 */
 DECLARE_FIELDFUNC(cwgame_home_hits)
 {
-  return cw_buffer_emit_int(buffer, box->hits[1], 2);
+  return cw_recwriter_emit_int(writer, box->hits[1], 2);
 }
 
 /* Field 38 */
 DECLARE_FIELDFUNC(cwgame_visitor_errors)
 {
-  return cw_buffer_emit_int(buffer, box->errors[0], 2);
+  return cw_recwriter_emit_int(writer, box->errors[0], 2);
 }
 
 /* Field 39 */
 DECLARE_FIELDFUNC(cwgame_home_errors)
 {
-  return cw_buffer_emit_int(buffer, box->errors[1], 2);
+  return cw_recwriter_emit_int(writer, box->errors[1], 2);
 }
 
 /* Field 40 */
 DECLARE_FIELDFUNC(cwgame_visitor_lob)
 {
   if (gameiter->game->first_event != NULL) {
-    return cw_buffer_emit_int(buffer, cw_gamestate_left_on_base(gameiter->state, 0), 2);
+    return cw_recwriter_emit_int(writer, cw_gamestate_left_on_base(gameiter->state, 0), 2);
   }
   else {
-    return cw_buffer_emit_int(buffer, box->lob[0], 2);
+    return cw_recwriter_emit_int(writer, box->lob[0], 2);
   }
 }
 
@@ -533,78 +538,78 @@ DECLARE_FIELDFUNC(cwgame_visitor_lob)
 DECLARE_FIELDFUNC(cwgame_home_lob)
 {
   if (gameiter->game->first_event != NULL) {
-    return cw_buffer_emit_int(buffer, cw_gamestate_left_on_base(gameiter->state, 1), 2);
+    return cw_recwriter_emit_int(writer, cw_gamestate_left_on_base(gameiter->state, 1), 2);
   }
   else {
-    return cw_buffer_emit_int(buffer, box->lob[1], 2);
+    return cw_recwriter_emit_int(writer, box->lob[1], 2);
   }
 }
 
 /* Field 42 */
 DECLARE_FIELDFUNC(cwgame_winning_pitcher)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "wp"), 8);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "wp"), 8);
 }
 
 /* Field 43 */
 DECLARE_FIELDFUNC(cwgame_losing_pitcher)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "lp"), 8);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "lp"), 8);
 }
 
 /* Field 44 */
 DECLARE_FIELDFUNC(cwgame_save)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "save"), 8);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "save"), 8);
 }
 
 /* Field 45 */
 DECLARE_FIELDFUNC(cwgame_gwrbi)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "gwrbi"), 8);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "gwrbi"), 8);
 }
 
-int cwgame_final_pitcher(CWBuffer *buffer, CWGame *game, CWBoxscore *box, int team)
+int cwgame_final_pitcher(CWRecordWriter *writer, CWGame *game, CWBoxscore *box, int team)
 {
   CWBoxPitcher *pitcher = box->pitchers[team];
   char *player_id = (pitcher && pitcher->prev) ? pitcher->player_id : "";
-  return cw_buffer_emit_string(buffer, player_id, 8);
+  return cw_recwriter_emit_string(writer, player_id, 8);
 }
 
 /* Fields for starting lineups */
-int cwgame_starting_player(CWBuffer *buffer, CWGame *game, int team, int slot)
+int cwgame_starting_player(CWRecordWriter *writer, CWGame *game, int team, int slot)
 {
   CWAppearance *starter = cw_game_starter_find(game, team, slot);
   if (starter) {
-    return cw_buffer_emit_string(buffer, starter->player_id, 8);
+    return cw_recwriter_emit_string(writer, starter->player_id, 8);
   }
   else {
-    return cw_buffer_emit_string(buffer, "(null)", 8);
+    return cw_recwriter_emit_string(writer, "(null)", 8);
   }
 }
 
-int cwgame_starting_position(CWBuffer *buffer, CWGame *game, int team, int slot)
+int cwgame_starting_position(CWRecordWriter *writer, CWGame *game, int team, int slot)
 {
   CWAppearance *starter = cw_game_starter_find(game, team, slot);
   if (starter) {
-    return cw_buffer_emit_int(buffer, starter->pos, 1);
+    return cw_recwriter_emit_int(writer, starter->pos, 1);
   }
   else {
-    return cw_buffer_emit_int(buffer, 0, 1);
+    return cw_recwriter_emit_int(writer, 0, 1);
   }
 }
 
 /* Field 84 */
 DECLARE_FIELDFUNC(cwgame_official_scorer)
 {
-  return cwgame_print_string_or_null(buffer, cw_game_info_lookup(gameiter->game, "oscorer"), 8);
+  return cwgame_print_string_or_null(writer, cw_game_info_lookup(gameiter->game, "oscorer"), 8);
 }
 
 /* Field 85 */
 DECLARE_FIELDFUNC(cwgame_game_type)
 {
   char *tmp = cw_game_info_lookup(gameiter->game, "gametype");
-  return cw_buffer_emit_string(buffer, (tmp && strcmp(tmp, "") != 0) ? tmp : "regular", 12);
+  return cw_recwriter_emit_string(writer, (tmp && strcmp(tmp, "") != 0) ? tmp : "regular", 12);
 }
 
 static field_struct field_data[] = {
@@ -710,7 +715,7 @@ static field_struct field_data[] = {
         player = player->next;                                                                    \
       }                                                                                           \
     }                                                                                             \
-    return cwgame_print_integer_or_null(buffer, tot);                                             \
+    return cwgame_print_integer_or_null(writer, tot);                                             \
   }
 
 #define DECLARE_TABULATED_PITCHER_FUNC(funcname, alignment, fieldname)                            \
@@ -722,7 +727,7 @@ static field_struct field_data[] = {
       tot += pitcher->pitching->fieldname;                                                        \
       pitcher = pitcher->next;                                                                    \
     }                                                                                             \
-    return cwgame_print_integer_or_null(buffer, tot);                                             \
+    return cwgame_print_integer_or_null(writer, tot);                                             \
   }
 
 #define DECLARE_TABULATED_FIELDER_FUNC(funcname, alignment, fieldname, frompos, topos)            \
@@ -735,7 +740,7 @@ static field_struct field_data[] = {
         for (pos = frompos; pos <= topos; pos++) {                                                \
           if (player->fielding[pos] != NULL) {                                                    \
             if (player->fielding[pos]->fieldname < 0) {                                           \
-              return cw_buffer_emit(buffer, "%d", -1);                                            \
+              return cw_recwriter_emit(writer, "%d", -1);                                         \
             }                                                                                     \
             tot += player->fielding[pos]->fieldname;                                              \
           }                                                                                       \
@@ -743,7 +748,7 @@ static field_struct field_data[] = {
         player = player->next;                                                                    \
       }                                                                                           \
     }                                                                                             \
-    return cwgame_print_integer_or_null(buffer, tot);                                             \
+    return cwgame_print_integer_or_null(writer, tot);                                             \
   }
 
 /*************************************************************************
@@ -753,25 +758,25 @@ static field_struct field_data[] = {
 /* Extended Field 0 */
 DECLARE_FIELDFUNC(cwgame_visitors_league)
 {
-  return cw_buffer_emit_string(buffer, (visitors) ? visitors->league : "", 2);
+  return cw_recwriter_emit_string(writer, (visitors) ? visitors->league : "", 2);
 }
 
 /* Extended Field 1 */
 DECLARE_FIELDFUNC(cwgame_home_league)
 {
-  return cw_buffer_emit_string(buffer, (home) ? home->league : "", 2);
+  return cw_recwriter_emit_string(writer, (home) ? home->league : "", 2);
 }
 
 /* Extended Field 2 */
 DECLARE_FIELDFUNC(cwgame_visitors_game)
 {
-  return cw_buffer_emit_string(buffer, "", 3);
+  return cw_recwriter_emit_string(writer, "", 3);
 }
 
 /* Extended Field 3 */
 DECLARE_FIELDFUNC(cwgame_home_game)
 {
-  return cw_buffer_emit_string(buffer, "", 3);
+  return cw_recwriter_emit_string(writer, "", 3);
 }
 
 /* Extended Field 4 */
@@ -788,62 +793,62 @@ DECLARE_FIELDFUNC(cwgame_length_outs)
     }
   }
 
-  return cw_buffer_emit_int(buffer, outs, 3);
+  return cw_recwriter_emit_int(writer, outs, 3);
 }
 
 /* Extended Field 5 */
 DECLARE_FIELDFUNC(cwgame_completion_info)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Extended Field 6 */
 DECLARE_FIELDFUNC(cwgame_forfeit_info)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Extended Field 7 */
 DECLARE_FIELDFUNC(cwgame_protest_info)
 {
-  return cw_buffer_emit(buffer, "%s", "");
+  return cw_recwriter_emit(writer, "%s", "");
 }
 
-int cwgame_generate_linescore(CWBuffer *buffer, CWBoxscore *box, int team)
+int cwgame_generate_linescore(CWRecordWriter *writer, CWBoxscore *box, int team)
 {
   int i;
   int count = 0;
 
-  cw_buffer_begin_field(buffer);
+  cw_recwriter_begin_field(writer);
   for (i = 1; i < 50; i++) {
     if (box->linescore[i][team] < 0 && box->linescore[i][1] < 0) {
       break;
     }
 
     if (box->linescore[i][team] >= 10) {
-      count += cw_buffer_emit(buffer, "(%d)", box->linescore[i][team]);
+      count += cw_recwriter_emit(writer, "(%d)", box->linescore[i][team]);
     }
     else if (box->linescore[i][0] >= 0) {
-      count += cw_buffer_emit(buffer, "%d", box->linescore[i][team]);
+      count += cw_recwriter_emit(writer, "%d", box->linescore[i][team]);
     }
     else {
-      count += cw_buffer_emit(buffer, "%s", "x");
+      count += cw_recwriter_emit(writer, "%s", "x");
     }
   }
-  cw_buffer_end_field(buffer);
+  cw_recwriter_end_field(writer);
   return count;
 }
 
 /* Extended Field 8 */
 DECLARE_FIELDFUNC(cwgame_visitors_line)
 {
-  return cwgame_generate_linescore(buffer, box, 0);
+  return cwgame_generate_linescore(writer, box, 0);
 }
 
 /* Extended Field 9 */
 DECLARE_FIELDFUNC(cwgame_home_line)
 {
-  return cwgame_generate_linescore(buffer, box, 1);
+  return cwgame_generate_linescore(writer, box, 1);
 }
 
 /* Field 21 */
@@ -899,7 +904,7 @@ DECLARE_FIELDFUNC(cwgame_visitors_pitchers)
 
   for (; pitcher != NULL; pitcher = pitcher->next, i++)
     ;
-  return cw_buffer_emit_int(buffer, i, 2);
+  return cw_recwriter_emit_int(writer, i, 2);
 }
 
 /* Field 39 */
@@ -908,7 +913,7 @@ DECLARE_TABULATED_PITCHER_FUNC(cwgame_visitors_er, 0, er)
 /* Field 40 */
 DECLARE_FIELDFUNC(cwgame_visitors_ter)
 {
-  return cw_buffer_emit_int(buffer, box->er[0], 2);
+  return cw_recwriter_emit_int(writer, box->er[0], 2);
 }
 
 /* Field 41 */
@@ -929,13 +934,13 @@ DECLARE_TABULATED_FIELDER_FUNC(cwgame_visitors_pb, 0, pb, 2, 2)
 /* Field 47 */
 DECLARE_FIELDFUNC(cwgame_visitors_dp)
 {
-  return cw_buffer_emit_int(buffer, box->dp[0], 2);
+  return cw_recwriter_emit_int(writer, box->dp[0], 2);
 }
 
 /* Field 48 */
 DECLARE_FIELDFUNC(cwgame_visitors_tp)
 {
-  return cw_buffer_emit_int(buffer, box->tp[0], 2);
+  return cw_recwriter_emit_int(writer, box->tp[0], 2);
 }
 
 /* Field 49 */
@@ -991,7 +996,7 @@ DECLARE_FIELDFUNC(cwgame_home_pitchers)
 
   for (; pitcher != NULL; pitcher = pitcher->next, i++)
     ;
-  return cw_buffer_emit_int(buffer, i, 2);
+  return cw_recwriter_emit_int(writer, i, 2);
 }
 
 /* Field 67 */
@@ -1000,7 +1005,7 @@ DECLARE_TABULATED_PITCHER_FUNC(cwgame_home_er, 1, er)
 /* Field 68 */
 DECLARE_FIELDFUNC(cwgame_home_ter)
 {
-  return cw_buffer_emit_int(buffer, box->er[1], 2);
+  return cw_recwriter_emit_int(writer, box->er[1], 2);
 }
 
 /* Field 69 */
@@ -1021,73 +1026,73 @@ DECLARE_TABULATED_FIELDER_FUNC(cwgame_home_pb, 1, pb, 2, 2)
 /* Field 75 */
 DECLARE_FIELDFUNC(cwgame_home_dp)
 {
-  return cw_buffer_emit_int(buffer, box->dp[1], 2);
+  return cw_recwriter_emit_int(writer, box->dp[1], 2);
 }
 
 /* Field 76 */
 DECLARE_FIELDFUNC(cwgame_home_tp)
 {
-  return cw_buffer_emit_int(buffer, box->tp[1], 2);
+  return cw_recwriter_emit_int(writer, box->tp[1], 2);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_home_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_1b_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_2b_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_3b_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_lf_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 78 */
 DECLARE_FIELDFUNC(cwgame_umpire_rf_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 89 */
 DECLARE_FIELDFUNC(cwgame_visitors_manager_id)
 {
-  return cw_buffer_emit_string(buffer, "", 8);
+  return cw_recwriter_emit_string(writer, "", 8);
 }
 
 /* Field 90 */
 DECLARE_FIELDFUNC(cwgame_visitors_manager_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 91 */
 DECLARE_FIELDFUNC(cwgame_home_manager_id)
 {
-  return cw_buffer_emit_string(buffer, "", 8);
+  return cw_recwriter_emit_string(writer, "", 8);
 }
 
 /* Field 92 */
 DECLARE_FIELDFUNC(cwgame_home_manager_name)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 /* Field 94 */
@@ -1095,10 +1100,10 @@ DECLARE_FIELDFUNC(cwgame_winning_pitcher_name)
 {
   char *tmp = cw_game_info_lookup(gameiter->game, "wp");
   if (tmp && strcmp(tmp, "") != 0) {
-    return cwgame_find_player_name(gameiter->game, buffer, tmp, visitors, home);
+    return cwgame_find_player_name(gameiter->game, writer, tmp, visitors, home);
   }
   else {
-    return cw_buffer_emit_string(buffer, "(none)", 30);
+    return cw_recwriter_emit_string(writer, "(none)", 30);
   }
 }
 
@@ -1107,10 +1112,10 @@ DECLARE_FIELDFUNC(cwgame_losing_pitcher_name)
 {
   char *tmp = cw_game_info_lookup(gameiter->game, "lp");
   if (tmp && strcmp(tmp, "") != 0) {
-    return cwgame_find_player_name(gameiter->game, buffer, tmp, visitors, home);
+    return cwgame_find_player_name(gameiter->game, writer, tmp, visitors, home);
   }
   else {
-    return cw_buffer_emit_string(buffer, "(none)", 30);
+    return cw_recwriter_emit_string(writer, "(none)", 30);
   }
 }
 
@@ -1119,18 +1124,18 @@ DECLARE_FIELDFUNC(cwgame_save_pitcher_name)
 {
   char *tmp = cw_game_info_lookup(gameiter->game, "save");
   if (tmp && strcmp(tmp, "") != 0) {
-    return cwgame_find_player_name(gameiter->game, buffer, tmp, visitors, home);
+    return cwgame_find_player_name(gameiter->game, writer, tmp, visitors, home);
   }
   else {
-    return cw_buffer_emit(buffer, "(none)", 30);
+    return cw_recwriter_emit(writer, "(none)", 30);
   }
 }
 
 /* Field 99 */
 DECLARE_FIELDFUNC(cwgame_goahead_rbi_id)
 {
-  return cw_buffer_emit_string(
-    buffer, (gameiter->state->go_ahead_rbi) ? gameiter->state->go_ahead_rbi : "", 8);
+  return cw_recwriter_emit_string(
+    writer, (gameiter->state->go_ahead_rbi) ? gameiter->state->go_ahead_rbi : "", 8);
 }
 
 /* Field 100 */
@@ -1138,113 +1143,113 @@ DECLARE_FIELDFUNC(cwgame_goahead_rbi_name)
 {
   char *tmp = gameiter->state->go_ahead_rbi;
   if (tmp && strcmp(tmp, "") != 0) {
-    return cwgame_find_player_name(gameiter->game, buffer, tmp, visitors, home);
+    return cwgame_find_player_name(gameiter->game, writer, tmp, visitors, home);
   }
   else {
-    return cw_buffer_emit_string(buffer, "(none)", 30);
+    return cw_recwriter_emit_string(writer, "(none)", 30);
   }
 }
 
-int cwgame_find_lineup_name(CWGame *game, CWBuffer *buffer, int alignment, int slot,
+int cwgame_find_lineup_name(CWGame *game, CWRecordWriter *writer, int alignment, int slot,
                             CWRoster *visitors, CWRoster *home)
 {
   CWAppearance *starter = cw_game_starter_find(game, alignment, slot);
   if (starter) {
-    return cwgame_find_player_name(game, buffer, starter->player_id, visitors, home);
+    return cwgame_find_player_name(game, writer, starter->player_id, visitors, home);
   }
   else {
-    return cw_buffer_emit_string(buffer, "(null)", 30);
+    return cw_recwriter_emit_string(writer, "(null)", 30);
   }
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter1_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 1, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 1, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter2_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 2, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 2, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter3_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 3, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 3, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter4_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 4, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 4, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter5_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 5, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 5, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter6_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 6, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 6, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter7_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 7, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 7, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter8_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 8, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 8, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_visitors_batter9_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 0, 9, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 0, 9, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter1_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 1, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 1, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter2_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 2, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 2, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter3_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 3, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 3, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter4_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 4, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 4, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter5_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 5, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 5, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter6_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 6, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 6, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter7_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 7, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 7, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter8_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 8, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 8, visitors, home);
 }
 
 DECLARE_FIELDFUNC(cwgame_home_batter9_name)
 {
-  return cwgame_find_lineup_name(gameiter->game, buffer, 1, 9, visitors, home);
+  return cwgame_find_lineup_name(gameiter->game, writer, 1, 9, visitors, home);
 }
 
 /* Field 159 */
@@ -1252,31 +1257,31 @@ DECLARE_FIELDFUNC(cwgame_additional_info)
 {
   if (cw_game_info_lookup(gameiter->game, "htbf") &&
       !strcmp(cw_game_info_lookup(gameiter->game, "htbf"), "true")) {
-    return cw_buffer_emit_string(buffer, "HTBF", 30);
+    return cw_recwriter_emit_string(writer, "HTBF", 30);
   }
   else {
-    return cw_buffer_emit_string(buffer, "", 30);
+    return cw_recwriter_emit_string(writer, "", 30);
   }
 }
 
 /* Field 160 */
 DECLARE_FIELDFUNC(cwgame_acquisition_info)
 {
-  return cw_buffer_emit_string(buffer, "", 30);
+  return cw_recwriter_emit_string(writer, "", 30);
 }
 
 DECLARE_FIELDFUNC(cwgame_scheduled_innings)
 {
   char *tmp;
-  return cw_buffer_emit(buffer, "%s",
-                        (tmp = cw_game_info_lookup(gameiter->game, "innings")) ? tmp : "9");
+  return cw_recwriter_emit(writer, "%s",
+                           (tmp = cw_game_info_lookup(gameiter->game, "innings")) ? tmp : "9");
 }
 
 DECLARE_FIELDFUNC(cwgame_tiebreaker)
 {
   char *tmp;
-  return cw_buffer_emit(buffer, "\"%s\"",
-                        (tmp = cw_game_info_lookup(gameiter->game, "tiebreaker")) ? tmp : "");
+  return cw_recwriter_emit(writer, "\"%s\"",
+                           (tmp = cw_game_info_lookup(gameiter->game, "tiebreaker")) ? tmp : "");
 }
 
 static field_struct ext_field_data[] = {
@@ -1378,10 +1383,9 @@ static field_struct ext_field_data[] = {
   {cwgame_scheduled_innings, "SCHED_INN_CT", "scheduled length of game in innings "},
   {cwgame_tiebreaker, "TIEBREAK_CD", "tiebreaker rule type in use"}};
 
-void cwgame_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
+void cwgame_process_game(CWOutput *output, CWGame *game, CWRoster *visitors, CWRoster *home)
 {
-  char output_line[4096];
-  CWBuffer buf;
+  CWRecordWriter writer;
   int i, j, t;
   CWGameIterator *gameiter = cw_gameiter_create(game);
   CWBoxscore *box = cw_box_create(game);
@@ -1396,10 +1400,10 @@ void cwgame_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
     cw_gameiter_next(gameiter);
   }
 
-  cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
+  cw_recwriter_init(&writer, output, ascii, ',');
   for (i = 0; i < 46; i++) {
     if (fields[i]) {
-      (*field_data[i].f)(&buf, gameiter, box, visitors, home);
+      (*field_data[i].f)(&writer, gameiter, box, visitors, home);
     }
   }
 
@@ -1407,8 +1411,8 @@ void cwgame_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
     for (i = 1; i <= 9; i++) {
       for (j = 0; j <= 1; j++) {
         if (fields[46 + t * 18 + 2 * (i - 1) + j]) {
-          ((j == 0) ? cwgame_starting_player(&buf, game, t, i)
-                    : cwgame_starting_position(&buf, game, t, i));
+          ((j == 0) ? cwgame_starting_player(&writer, game, t, i)
+                    : cwgame_starting_position(&writer, game, t, i));
         }
       }
     }
@@ -1417,36 +1421,30 @@ void cwgame_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   t = 0;
   for (i = 82; i < 84; i++) {
     if (fields[i]) {
-      cwgame_final_pitcher(&buf, game, box, t);
+      cwgame_final_pitcher(&writer, game, box, t);
     }
     t++;
   }
 
   for (i = 84; i <= max_field; i++) {
     if (fields[i]) {
-      (*field_data[i].f)(&buf, gameiter, box, visitors, home);
+      (*field_data[i].f)(&writer, gameiter, box, visitors, home);
     }
   }
 
   for (i = 0; i <= max_ext_field; i++) {
     if (ext_fields[i]) {
-      (*ext_field_data[i].f)(&buf, gameiter, box, visitors, home);
+      (*ext_field_data[i].f)(&writer, gameiter, box, visitors, home);
     }
   }
 
-  if (buf.truncated) {
-    fprintf(stderr, "Error: output buffer truncated for game %s\n", game->game_id);
-    exit(1);
-  }
-
-  printf("%s", output_line);
-  printf("\n");
+  cw_output_printf(output, "\n");
 
   cw_gameiter_cleanup(gameiter);
   free(gameiter);
 }
 
-void (*cwtools_process_game)(CWGame *, CWRoster *, CWRoster *) = cwgame_process_game;
+void (*cwtools_process_game)(CWOutput *, CWGame *, CWRoster *, CWRoster *) = cwgame_process_game;
 
 void cwgame_print_help(void)
 {
@@ -1524,45 +1522,38 @@ void cwgame_print_welcome_message(char *argv0)
 
 void (*cwtools_print_welcome_message)(char *) = cwgame_print_welcome_message;
 
-void cwgame_initialize(void)
+void cwgame_initialize(CWOutput *output)
 {
   int i;
-  char output_line[4096];
-  CWBuffer buf;
+  CWRecordWriter writer;
 
   if (!ascii || !print_header) {
     return;
   }
-  cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
+  cw_recwriter_init(&writer, output, ascii, ',');
 
   for (i = 0; i <= max_field; i++) {
     if (fields[i]) {
-      cw_buffer_emit(&buf, "\"%s\"", field_data[i].header);
+      cw_recwriter_emit(&writer, "\"%s\"", field_data[i].header);
     }
   }
 
   for (i = 0; i <= max_ext_field; i++) {
     if (ext_fields[i]) {
-      cw_buffer_emit(&buf, "\"%s\"", ext_field_data[i].header);
+      cw_recwriter_emit(&writer, "\"%s\"", ext_field_data[i].header);
     }
   }
 
-  if (buf.truncated) {
-    fprintf(stderr, "Error: output buffer truncated while generating header\n");
-    exit(1);
-  }
-
-  printf("%s", output_line);
-  printf("\n");
+  cw_output_printf(output, "\n");
 }
 
-void (*cwtools_initialize)(void) = cwgame_initialize;
+void (*cwtools_initialize)(CWOutput *) = cwgame_initialize;
 
-void cwgame_cleanup(void)
+void cwgame_cleanup(CWOutput *output)
 {
 }
 
-void (*cwtools_cleanup)(void) = cwgame_cleanup;
+void (*cwtools_cleanup)(CWOutput *) = cwgame_cleanup;
 
 extern char year[5];
 extern char first_date[5];

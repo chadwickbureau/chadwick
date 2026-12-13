@@ -11,6 +11,10 @@
 - In a boxscore event file, a `bline` RBI or a `tline` team earned-run count marked as
   incomplete with an `i` suffix, as in `2i`, is read as the number and kept marked as incomplete.
 
+## Changed
+- All tools buffer each game's output and write the output only on completion of processing the game.
+  This changes the order in which output and any warnings are emitted.
+
 ## Fixed
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared
   on each of his lineup stints, so summing his stats would lead to double-counting his pitching
