@@ -14,6 +14,9 @@
 ## Changed
 - All tools buffer each game's output and write the output only on completion of processing the game.
   This changes the order in which output and any warnings are emitted.
+- Warnings are emitted as one line per warning, in a standardised format.
+- Invalid boxscore files are translated on a best-effort basis with problematic records omitted (with
+  warnings issues), rather than simply omitting the whole game.
 
 ## Fixed
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared

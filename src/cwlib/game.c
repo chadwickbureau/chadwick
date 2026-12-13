@@ -21,6 +21,7 @@ press *
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,21 +31,56 @@ press *
 #include "game.h"
 #include "file.h"
 
-int cw_data_get_item_int(CWData *data, int index)
+void cw_game_warn(CWGame *game, const char *format, ...)
+{
+  va_list args;
+
+  fprintf(stderr, "WARNING: In %s, ", game->game_id);
+  va_start(args, format);
+  vfprintf(stderr, format, args);
+  va_end(args);
+  fprintf(stderr, ".\n");
+}
+
+static void cw_game_warn_number(CWGame *game, char *s, const char *record, int value, int status)
+{
+  if (status == CW_ATOI_INVALID) {
+    cw_game_warn(game, "invalid integer value '%s' in %s record; using no value", s, record);
+  }
+  else if (status == CW_ATOI_EXTRA) {
+    cw_game_warn(game, "integer value '%s' in %s record has extra text; using %d", s, record,
+                 value);
+  }
+}
+
+int cw_game_atoi(CWGame *game, char *s, const char *record)
+{
+  int status;
+  int value = cw_atoi(s, &status);
+
+  cw_game_warn_number(game, s, record, value, status);
+  return value;
+}
+
+int cw_data_get_item_int(CWGame *game, CWData *data, int index)
 {
   if (index < 0 || index >= data->num_data) {
     return -1;
   }
-  return cw_atoi(data->data[index], NULL);
+  return cw_game_atoi(game, data->data[index], data->data[0]);
 }
 
-int cw_data_get_item_count(CWData *data, int index, int *incomplete)
+int cw_data_get_item_count(CWGame *game, CWData *data, int index, int *incomplete)
 {
+  int status, value;
+
   if (index < 0 || index >= data->num_data) {
     *incomplete = 0;
     return -1;
   }
-  return cw_atoi_incomplete(data->data[index], incomplete, NULL);
+  value = cw_atoi_incomplete(data->data[index], incomplete, &status);
+  cw_game_warn_number(game, data->data[index], data->data[0], value, status);
+  return value;
 }
 
 CWGame *cw_game_create(char *game_id)
@@ -69,6 +105,8 @@ CWGame *cw_game_create(char *game_id)
   game->last_evdata = NULL;
   game->first_comment = NULL;
   game->last_comment = NULL;
+  game->failure = NULL;
+  game->checked = 0;
   game->prev = NULL;
   game->next = NULL;
 
@@ -264,6 +302,8 @@ void cw_game_cleanup(CWGame *game)
   cw_game_cleanup_line(game);
   cw_game_cleanup_evdata(game);
 
+  free(game->failure);
+  game->failure = NULL;
   free(game->version);
   game->version = NULL;
   free(game->game_id);
@@ -663,8 +703,7 @@ void cw_game_replace_player(CWGame *game, char *key_old, char *key_new)
 
 static void cw_game_warn_invalid_record(CWGame *game, char *line)
 {
-  fprintf(stderr, "WARNING: In %s, skipping invalid record:\n", game->game_id);
-  fprintf(stderr, "         %s\n", line);
+  cw_game_warn(game, "skipping invalid record '%s'", line);
 }
 
 static CWGame *cw_game_read_record(FILE *file)
@@ -748,8 +787,8 @@ static CWGame *cw_game_read_record(FILE *file)
       char *slot = cw_tokenizer_next(&tok);
       char *pos = cw_tokenizer_next(&tok);
       if (player_id && name && team && slot && pos) {
-        cw_game_starter_append(game, player_id, name, cw_atoi(team, NULL), cw_atoi(slot, NULL),
-                               cw_atoi(pos, NULL));
+        cw_game_starter_append(game, player_id, name, cw_game_atoi(game, team, tok0),
+                               cw_game_atoi(game, slot, tok0), cw_game_atoi(game, pos, tok0));
       }
       else {
         cw_game_warn_invalid_record(game, line_copy);
@@ -763,8 +802,8 @@ static CWGame *cw_game_read_record(FILE *file)
       char *pitches = cw_tokenizer_next(&tok);
       char *play = cw_tokenizer_next(&tok);
       if (inning && batting_team && batter && count && pitches && play) {
-        cw_game_event_append(game, cw_atoi(inning, NULL), cw_atoi(batting_team, NULL), batter,
-                             count, pitches, play);
+        cw_game_event_append(game, cw_game_atoi(game, inning, tok0),
+                             cw_game_atoi(game, batting_team, tok0), batter, count, pitches, play);
 
         if (batHand != ' ' && !strcmp(batHandBatter, batter)) {
           game->last_event->batter_hand = batHand;
@@ -823,8 +862,8 @@ static CWGame *cw_game_read_record(FILE *file)
           free(line_copy);
           continue;
         }
-        cw_game_substitute_append(game, player_id, name, cw_atoi(team, NULL), cw_atoi(slot, NULL),
-                                  cw_atoi(pos, NULL));
+        cw_game_substitute_append(game, player_id, name, cw_game_atoi(game, team, tok0),
+                                  cw_game_atoi(game, slot, tok0), cw_game_atoi(game, pos, tok0));
         if (cw_atoi(pos, NULL) == 1 && pitHand != ' ' && strcmp(player_id, pitHandPitcher) != 0) {
           /* A pending padj is for the pitcher being relieved, so it no
            * longer applies once a different pitcher takes the mound. */
@@ -911,8 +950,8 @@ static CWGame *cw_game_read_record(FILE *file)
       char *align = cw_tokenizer_next(&tok);
       char *slot = cw_tokenizer_next(&tok);
       if (align && slot) {
-        ladjAlign = cw_atoi(align, NULL);
-        ladjSlot = cw_atoi(slot, NULL);
+        ladjAlign = cw_game_atoi(game, align, tok0);
+        ladjSlot = cw_game_atoi(game, slot, tok0);
       }
       else {
         cw_game_warn_invalid_record(game, line_copy);
@@ -928,7 +967,7 @@ static CWGame *cw_game_read_record(FILE *file)
       char *base = cw_tokenizer_next(&tok);
       if (runner && base) {
         CW_STRLCPY(autoRunner, runner);
-        autoBase = cw_atoi(base, NULL);
+        autoBase = cw_game_atoi(game, base, tok0);
       }
       else {
         cw_game_warn_invalid_record(game, line_copy);
@@ -938,7 +977,7 @@ static CWGame *cw_game_read_record(FILE *file)
       char *pitcher = cw_tokenizer_next(&tok);
       char *base_str = cw_tokenizer_next(&tok);
       if (pitcher && base_str) {
-        int base = cw_atoi(base_str, NULL);
+        int base = cw_game_atoi(game, base_str, tok0);
         if (base >= 1 && base <= 3) {
           CW_STRLCPY(presadj[base], pitcher);
         }
@@ -1023,8 +1062,7 @@ static int cw_game_info_find(CWGame *game, char *label, CWInfoValue *result)
 static CWInfoValue cw_game_info_invalid(CWGame *game, char *label, const char *text,
                                         const char *fallback)
 {
-  fprintf(stderr, "WARNING: Game %s has invalid info,%s '%s'; using %s.\n", game->game_id, label,
-          text, fallback);
+  cw_game_warn(game, "invalid info,%s '%s'; using %s", label, text, fallback);
   return cw_info_value(CW_INFO_INVALID, NULL, 0);
 }
 
@@ -1036,8 +1074,7 @@ static CWInfoValue cw_game_info_integer(CWGame *game, char *label, const char *f
 {
   CWInfoValue result;
   const char *p;
-  char message[256];
-  int digits = 0;
+  int digits = 0, status;
 
   if (!cw_game_info_find(game, label, &result)) {
     return result;
@@ -1055,12 +1092,11 @@ static CWInfoValue cw_game_info_integer(CWGame *game, char *label, const char *f
   if (digits == 0 || *p != '\0') {
     return cw_game_info_invalid(game, label, result.text, fallback);
   }
-  snprintf(message, sizeof(message), "WARNING: Game %s has invalid info,%s '%%s'; using %s.\n",
-           game->game_id, label, fallback);
-  result.value = cw_atoi(result.text, message);
-  if (result.value < 0) {
-    return cw_info_value(CW_INFO_INVALID, NULL, 0);
+  result.value = cw_atoi(result.text, &status);
+  if (status == CW_ATOI_INVALID) {
+    return cw_game_info_invalid(game, label, result.text, fallback);
   }
+  cw_game_warn_number(game, result.text, "info", result.value, status);
   return result;
 }
 
@@ -1203,11 +1239,10 @@ static void cw_game_info_number_normalize(CWGame *game)
   case CW_INFO_VALID:
     return;
   case CW_INFO_ABSENT:
-    fprintf(stderr, "WARNING: Game %s has no info,number; using a single game.\n", game->game_id);
+    cw_game_warn(game, "no info,number; using a single game");
     break;
   case CW_INFO_UNKNOWN:
-    fprintf(stderr, "WARNING: Game %s has unknown info,number '%s'; using a single game.\n",
-            game->game_id, number.text);
+    cw_game_warn(game, "unknown info,number '%s'; using a single game", number.text);
     break;
   case CW_INFO_INVALID:
     /* cw_game_info_integer has warned */
@@ -1225,7 +1260,7 @@ static void cw_game_info_number_normalize(CWGame *game)
 }
 
 /*
- * Reads the next game, skipping (with a warning) any game that has no usable
+ * Reads the next game, omitting (with an error) any game that has no usable
  * date.  Returns NULL at the end of the file.
  */
 CWGame *cw_game_read(FILE *file)
@@ -1241,10 +1276,10 @@ CWGame *cw_game_read(FILE *file)
     }
     date = cw_game_info_lookup(game, "date");
     if (date == NULL) {
-      fprintf(stderr, "WARNING: Skipping game %s, which has no date\n", game->game_id);
+      fprintf(stderr, "ERROR: In %s, no date; omitting this game.\n", game->game_id);
     }
     else {
-      fprintf(stderr, "WARNING: Skipping game %s, which has invalid date '%s'\n", game->game_id,
+      fprintf(stderr, "ERROR: In %s, invalid date '%s'; omitting this game.\n", game->game_id,
               date);
     }
     cw_game_cleanup(game);

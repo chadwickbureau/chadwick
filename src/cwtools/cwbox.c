@@ -843,25 +843,18 @@ extern void cwbox_print_sportsml(CWOutput *, XMLDoc *, CWGame *, CWBoxscore *, C
 
 void cwbox_process_game(CWOutput *output, CWGame *game, CWRoster *visitors, CWRoster *home)
 {
-  CWBoxscore *boxscore;
-
-  if (!cw_game_lint(game)) {
-    fprintf(stderr, "WARNING: Sanity check fails for game %s, skipping...\n", game->game_id);
-    return;
-  }
-
-  boxscore = cw_box_create(game);
+  CWBoxscore *boxscore = cw_box_create(game);
   if (boxscore == NULL) {
     return;
   }
 
   if (!visitors) {
-    fprintf(stderr, "WARNING: In game %s, could not find roster for visiting team.\n",
-            game->game_id);
+    cw_game_warn(game,
+                 "could not find roster for visiting team; using the team code for its name");
   }
 
   if (!home) {
-    fprintf(stderr, "WARNING: In game %s, could not find roster for home team.\n", game->game_id);
+    cw_game_warn(game, "could not find roster for home team; using the team code for its name");
   }
 
   if (use_xml) {

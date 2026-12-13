@@ -100,6 +100,8 @@ typedef struct cw_game_struct {
   CWData *first_line, *last_line;          /* linescores, for boxscore event files */
   CWData *first_evdata, *last_evdata;      /* event detail, for boxscore event files */
   CWComment *first_comment, *last_comment; /* for comments before first evt */
+  char *failure;                           /* the first check the game failed, or NULL */
+  int checked;                             /* nonzero once an iterator checks the game */
   struct cw_game_struct *prev, *next;
 } CWGame;
 
@@ -284,19 +286,42 @@ void cw_game_comment_append(CWGame *game, char *comment);
 void cw_game_replace_player(CWGame *game, char *key_old, char *key_new);
 
 /*
- * Safely extract an integer value from a CWData object.  Returns -1 (interpreted as
- * a null value) if the requested index is invalid
+ * Print a warning about 'game', formatted as for printf().
  */
-int cw_data_get_item_int(CWData *data, int index);
+__attribute__((format(printf, 2, 3))) void cw_game_warn(CWGame *game, const char *format, ...);
+
+/*
+ * As cw_atoi(), for 's' in a 'record' record of 'game', with a warning.
+ */
+int cw_game_atoi(CWGame *game, char *s, const char *record);
+
+/*
+ * Safely extract an integer value from a CWData object of 'game'.  Returns -1
+ * (interpreted as a null value) if the requested index is invalid
+ */
+int cw_data_get_item_int(CWGame *game, CWData *data, int index);
 
 /*
  * As cw_data_get_item_int(), for a count that may be marked as incomplete
  * with an 'i' suffix; sets *incomplete to whether it is (see cw_atoi_incomplete).
  */
-int cw_data_get_item_count(CWData *data, int index, int *incomplete);
+int cw_data_get_item_count(CWGame *game, CWData *data, int index, int *incomplete);
 
 /*
- * Examine game for internal (in)consistency.  Returns zero if a problem found.
+ * Record that 'game' failed a check, for the reason formatted as for
+ * printf().  Only the first failure recorded is kept.
+ */
+__attribute__((format(printf, 2, 3))) void cw_game_fail(CWGame *game, const char *format, ...);
+
+/*
+ * Returns nonzero if 'app', a starter or substitute whose position may be at
+ * most 'max_pos', has a valid team, slot and position.
+ */
+int cw_game_appearance_valid(CWAppearance *app, int max_pos);
+
+/*
+ * Examine game for internal (in)consistency, warning about each problem.
+ * Returns zero if a problem found.
  */
 int cw_game_lint(CWGame *game);
 

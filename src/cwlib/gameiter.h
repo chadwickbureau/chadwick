@@ -151,7 +151,9 @@ typedef struct cw_gameiter_struct {
   CWGame *game;
   CWEvent *event;
   CWEventData *event_data;
-  int parse_ok; /* Nonzero if last event did not parse */
+  int parse_ok; /* Nonzero if the current event parsed */
+  int checks;   /* Nonzero if this iterator checks the game */
+  int problems; /* Number of problems the checks found */
   CWGameState *state;
   /* The pitches of the latest event in the current plate appearance that
    * has any, or NULL if none does (see cw_gameiter_event_pitches) */
@@ -206,5 +208,16 @@ char *cw_gameiter_event_pitches(CWGameIterator *gameiter);
  * Compute the eventual "fate" of the runner on 'base'
  */
 int cw_gameiter_runner_fate(CWGameIterator *gameiter, int base);
+
+/*
+ * Check the current event, after it is parsed and before it is applied,
+ * warning if it is invalid.
+ */
+void cw_gameiter_check_event(CWGameIterator *gameiter);
+
+/*
+ * As cw_game_appearance_valid(), warning if 'app' is invalid.
+ */
+int cw_gameiter_check_appearance(CWGameIterator *gameiter, CWAppearance *app, int max_pos);
 
 #endif /* CW_GAMEITER_H */

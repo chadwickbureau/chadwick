@@ -291,7 +291,7 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
   for (t = 0; t <= 1; t++) {
     for (i = 0; i <= 9; i++) {
       CWAppearance *app = cw_game_starter_find(game, t, i);
-      if (!app) {
+      if (!app || !cw_game_appearance_valid(app, DWARE_POS_DH)) {
         continue;
       }
 
@@ -314,6 +314,24 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
 }
 
 /*
+ * Warn that the statistics of the current play/pitches may be incomplete
+ */
+__attribute__((format(printf, 3, 4))) static void
+cw_box_warn_play(CWGameIterator *gameiter, const char *what, const char *format, ...)
+{
+  va_list args;
+  char reason[256];
+
+  va_start(args, format);
+  vsnprintf(reason, sizeof(reason), format, args);
+  va_end(args);
+  cw_game_warn(gameiter->game,
+               "%s at event %d (event \"%s\", %s batting); %s of this play may be incomplete",
+               reason, gameiter->state->event_count + 1, gameiter->event->event_text,
+               gameiter->event->batter, what);
+}
+
+/*
  * Add a substitute into a slot
  */
 static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter)
@@ -321,21 +339,7 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
   CWAppearance *sub = gameiter->event->first_sub;
 
   while (sub != NULL) {
-    if (sub->slot < 0 || sub->slot > 9) {
-      fprintf(stderr, "ERROR: In %s, invalid slot %d for player '%s'.\n", gameiter->game->game_id,
-              sub->slot, sub->player_id);
-      sub = sub->next;
-      continue;
-    }
-    if (sub->team < 0 || sub->team > 1) {
-      fprintf(stderr, "ERROR: In %s, invalid team %d for player '%s'.\n", gameiter->game->game_id,
-              sub->team, sub->player_id);
-      sub = sub->next;
-      continue;
-    }
-    if (sub->pos < 1 || sub->pos > 12) {
-      fprintf(stderr, "ERROR: In %s, invalid position %d for player '%s'.\n",
-              gameiter->game->game_id, sub->pos, sub->player_id);
+    if (!cw_game_appearance_valid(sub, DWARE_POS_PR)) {
       sub = sub->next;
       continue;
     }
@@ -611,23 +615,13 @@ static void cw_box_pitch_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
   }
   player = cw_box_find_current_player(boxscore, gameiter->event->batter, 0);
   if (player == NULL) {
-    fprintf(stderr, "ERROR: In %s, no entry for batter at event %d.\n", gameiter->game->game_id,
-            gameiter->state->event_count);
-    fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-            gameiter->event->event_text);
-    fprintf(stderr, "      Skipping pitches tabulation for this play.\n");
+    cw_box_warn_play(gameiter, "pitches", "no entry for batter");
     return;
   }
   pitcher = boxscore->pitchers[1 - gameiter->state->batting_team];
   if (pitcher == NULL) {
-    if (gameiter->state->batting_team == 0) {
-      fprintf(stderr, "ERROR: In %s, no pitcher in lineup for home team.\n",
-              gameiter->game->game_id);
-    }
-    else {
-      fprintf(stderr, "ERROR: In %s, no pitcher in lineup for visiting team.\n",
-              gameiter->game->game_id);
-    }
+    cw_box_warn_play(gameiter, "pitches", "no pitcher in lineup for %s team",
+                     (gameiter->state->batting_team == 0) ? "home" : "visiting");
     return;
   }
 
@@ -666,26 +660,16 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     /* If not a batter event, we will be tolerant if the player ID
      * in the batter field is bogus.
      */
-    fprintf(
-      stderr, "ERROR: In %s, no entry for batter '%s' at event %d.\n", gameiter->game->game_id,
-      cw_gamestate_charged_batter(gameiter->state, gameiter->event->batter, gameiter->event_data),
-      gameiter->state->event_count);
-    fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-            gameiter->event->event_text);
-    fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+    cw_box_warn_play(
+      gameiter, "statistics", "no entry for batter '%s'",
+      cw_gamestate_charged_batter(gameiter->state, gameiter->event->batter, gameiter->event_data));
     return;
   }
 
   pitcher = boxscore->pitchers[1 - gameiter->state->batting_team];
   if (pitcher == NULL) {
-    if (gameiter->state->batting_team == 0) {
-      fprintf(stderr, "ERROR: In %s, no pitcher in lineup for home team.\n",
-              gameiter->game->game_id);
-    }
-    else {
-      fprintf(stderr, "ERROR: In %s, no pitcher in lineup for visiting team.\n",
-              gameiter->game->game_id);
-    }
+    cw_box_warn_play(gameiter, "statistics", "no pitcher in lineup for %s team",
+                     (gameiter->state->batting_team == 0) ? "home" : "visiting");
     return;
   }
 
@@ -695,12 +679,8 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     res_pitcher = res_pitcher->prev;
   }
   if (res_pitcher == NULL) {
-    fprintf(stderr, "WARNING: In %s, no entry for charged pitcher '%s' at event %d.\n",
-            gameiter->game->game_id, cw_gamestate_charged_pitcher(gameiter->state, event_data),
-            gameiter->state->event_count);
-    fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-            gameiter->event->event_text);
-    fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+    cw_box_warn_play(gameiter, "statistics", "no entry for charged pitcher '%s'",
+                     cw_gamestate_charged_pitcher(gameiter->state, event_data));
     return;
   }
 
@@ -814,11 +794,7 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     CWBoxPlayer *catcher = cw_box_find_current_player(
       boxscore, gameiter->state->fielders[2][1 - gameiter->state->batting_team], 0);
     if (catcher == NULL) {
-      fprintf(stderr, "ERROR: In %s, no entry for fielder at position 2 at event %d.\n",
-              gameiter->game->game_id, gameiter->state->event_count);
-      fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-              gameiter->event->event_text);
-      fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+      cw_box_warn_play(gameiter, "statistics", "no entry for fielder at position 2");
       return;
     }
     cw_box_add_event(&(boxscore->wp_list), gameiter->state->inning, gameiter->state->batting_team,
@@ -895,25 +871,16 @@ static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 
     player = cw_box_find_current_player(boxscore, gameiter->state->runners[base].runner, 1);
     if (player == NULL) {
-      fprintf(stderr, "ERROR: In %s, no entry for runner '%s' at event %d.\n",
-              gameiter->game->game_id, gameiter->state->runners[base].runner,
-              gameiter->state->event_count);
-      fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-              gameiter->event->event_text);
-      fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+      cw_box_warn_play(gameiter, "statistics", "no entry for runner '%s'",
+                       gameiter->state->runners[base].runner);
       return;
     }
 
     pitcher = cw_box_find_pitcher(
       boxscore, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, base));
     if (pitcher == NULL) {
-      fprintf(stderr,
-              "ERROR: In %s, no entry for responsible pitcher '%s' for base %d at event %d.\n",
-              gameiter->game->game_id, gameiter->state->runners[base].pitcher, base,
-              gameiter->state->event_count);
-      fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-              gameiter->event->event_text);
-      fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+      cw_box_warn_play(gameiter, "statistics", "no entry for responsible pitcher '%s' for base %d",
+                       gameiter->state->runners[base].pitcher, base);
       return;
     }
 
@@ -923,13 +890,8 @@ static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     catcher = cw_box_find_current_player(
       boxscore, gameiter->state->fielders[2][1 - gameiter->state->batting_team], 0);
     if (catcher == NULL) {
-      fprintf(stderr, "ERROR: In %s, no entry for catcher '%s' for base %d at event %d.\n",
-              gameiter->game->game_id,
-              gameiter->state->fielders[2][1 - gameiter->state->batting_team], base,
-              gameiter->state->event_count);
-      fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-              gameiter->event->event_text);
-      fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+      cw_box_warn_play(gameiter, "statistics", "no entry for catcher '%s' for base %d",
+                       gameiter->state->fielders[2][1 - gameiter->state->batting_team], base);
       return;
     }
 
@@ -1020,11 +982,7 @@ static void cw_box_fielder_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
       fielding = NULL;
     }
     if (fielding == NULL) {
-      fprintf(stderr, "ERROR: In %s, no entry for fielder at position %d at event %d.\n",
-              gameiter->game->game_id, pos, gameiter->state->event_count);
-      fprintf(stderr, "      (Batter ID '%s', event text '%s')\n", gameiter->event->batter,
-              gameiter->event->event_text);
-      fprintf(stderr, "      Skipping statistics tabulation for this play.\n");
+      cw_box_warn_play(gameiter, "statistics", "no entry for fielder at position %d", pos);
       return;
     }
 
@@ -1222,17 +1180,14 @@ static void cw_box_iterate_game(CWBoxscore *boxscore, CWGame *game)
  */
 /*
  * The checks below return nonzero if the record is acceptable.  Otherwise, they print
- * a warning, and the caller counts the record as invalid.  Processing of the remaining
- * records continues so that all the problems in a game are reported, but the game is
- * then omitted from the output entirely, so that a partial boxscore is never presented.
- * One bad game does not prevent the rest of the file from being processed.
+ * a warning, and the caller skips the record.
  */
 static int cw_box_validate_boxscore_value(CWGame *game, char *record, char *field, int value,
                                           int min, int max)
 {
   if (value < min || value > max) {
-    fprintf(stderr, "WARNING: In %s, invalid %s %d in %s record (valid values are %d-%d).\n",
-            game->game_id, field, value, record, min, max);
+    cw_game_warn(game, "invalid %s %d in %s record (valid values are %d-%d); skipping this record",
+                 field, value, record, min, max);
     return 0;
   }
   return 1;
@@ -1244,12 +1199,12 @@ static int cw_box_require_fields(CWGame *game, CWData *stat, char *record, int m
     return 1;
   }
   if (min == max) {
-    fprintf(stderr, "WARNING: In %s, %s record has %d fields (expected %d).\n", game->game_id,
-            record, stat->num_data, min);
+    cw_game_warn(game, "%s record has %d fields (expected %d); skipping this record", record,
+                 stat->num_data, min);
   }
   else {
-    fprintf(stderr, "WARNING: In %s, %s record has %d fields (expected %d-%d).\n", game->game_id,
-            record, stat->num_data, min, max);
+    cw_game_warn(game, "%s record has %d fields (expected %d-%d); skipping this record", record,
+                 stat->num_data, min, max);
   }
   return 0;
 }
@@ -1288,12 +1243,13 @@ static void cw_box_check_dline_sequence(CWGame *game, CWBoxDlinePosition *dlines
 
   for (i = 0, seq = 1; i < count; i = j, seq++) {
     if (seq == dlines[i].seq - 1) {
-      fprintf(stderr, "WARNING: In %s, player '%s' has no dline with sequence %d.\n",
-              game->game_id, dlines[i].player->player_id, seq);
+      cw_game_warn(game, "player '%s' has no dline with sequence %d; positions may be incomplete",
+                   dlines[i].player->player_id, seq);
     }
     else if (seq < dlines[i].seq) {
-      fprintf(stderr, "WARNING: In %s, player '%s' has no dlines with sequences %d-%d.\n",
-              game->game_id, dlines[i].player->player_id, seq, dlines[i].seq - 1);
+      cw_game_warn(game,
+                   "player '%s' has no dlines with sequences %d-%d; positions may be incomplete",
+                   dlines[i].player->player_id, seq, dlines[i].seq - 1);
     }
     seq = dlines[i].seq;
     j = i + 1;
@@ -1301,10 +1257,8 @@ static void cw_box_check_dline_sequence(CWGame *game, CWBoxDlinePosition *dlines
       j++;
     }
     if (j - i > 1) {
-      fprintf(stderr,
-              "WARNING: In %s, player '%s' has %d dlines with sequence %d; "
-              "listing them in file order.\n",
-              game->game_id, dlines[i].player->player_id, j - i, dlines[i].seq);
+      cw_game_warn(game, "player '%s' has %d dlines with sequence %d; using file order",
+                   dlines[i].player->player_id, j - i, dlines[i].seq);
     }
   }
 }
@@ -1340,34 +1294,34 @@ static void cw_box_set_dline_positions(CWGame *game, CWBoxDlinePosition *dlines,
  * Statistics the record does not give are set to -1.  If 'rbi_may_be_incomplete',
  * the RBI may be marked as incomplete with an 'i' suffix.
  */
-static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int first,
-                                       int rbi_may_be_incomplete)
+static void cw_box_read_batting_fields(CWGame *game, CWBoxBatting *batting, CWData *stat,
+                                       int first, int rbi_may_be_incomplete)
 {
   batting->pa = -1;
-  batting->ab = cw_data_get_item_int(stat, first);
-  batting->r = cw_data_get_item_int(stat, first + 1);
-  batting->h = cw_data_get_item_int(stat, first + 2);
-  batting->b2 = cw_data_get_item_int(stat, first + 3);
-  batting->b3 = cw_data_get_item_int(stat, first + 4);
-  batting->hr = cw_data_get_item_int(stat, first + 5);
+  batting->ab = cw_data_get_item_int(game, stat, first);
+  batting->r = cw_data_get_item_int(game, stat, first + 1);
+  batting->h = cw_data_get_item_int(game, stat, first + 2);
+  batting->b2 = cw_data_get_item_int(game, stat, first + 3);
+  batting->b3 = cw_data_get_item_int(game, stat, first + 4);
+  batting->hr = cw_data_get_item_int(game, stat, first + 5);
   batting->hrslam = -1;
   if (rbi_may_be_incomplete) {
-    batting->bi = cw_data_get_item_count(stat, first + 6, &batting->bi_incomplete);
+    batting->bi = cw_data_get_item_count(game, stat, first + 6, &batting->bi_incomplete);
   }
   else {
-    batting->bi = cw_data_get_item_int(stat, first + 6);
+    batting->bi = cw_data_get_item_int(game, stat, first + 6);
   }
   batting->bi2out = -1;
-  batting->sh = cw_data_get_item_int(stat, first + 7);
-  batting->sf = cw_data_get_item_int(stat, first + 8);
-  batting->hp = cw_data_get_item_int(stat, first + 9);
-  batting->bb = cw_data_get_item_int(stat, first + 10);
-  batting->ibb = cw_data_get_item_int(stat, first + 11);
-  batting->so = cw_data_get_item_int(stat, first + 12);
-  batting->sb = cw_data_get_item_int(stat, first + 13);
-  batting->cs = cw_data_get_item_int(stat, first + 14);
-  batting->gdp = cw_data_get_item_int(stat, first + 15);
-  batting->xi = cw_data_get_item_int(stat, first + 16);
+  batting->sh = cw_data_get_item_int(game, stat, first + 7);
+  batting->sf = cw_data_get_item_int(game, stat, first + 8);
+  batting->hp = cw_data_get_item_int(game, stat, first + 9);
+  batting->bb = cw_data_get_item_int(game, stat, first + 10);
+  batting->ibb = cw_data_get_item_int(game, stat, first + 11);
+  batting->so = cw_data_get_item_int(game, stat, first + 12);
+  batting->sb = cw_data_get_item_int(game, stat, first + 13);
+  batting->cs = cw_data_get_item_int(game, stat, first + 14);
+  batting->gdp = cw_data_get_item_int(game, stat, first + 15);
+  batting->xi = cw_data_get_item_int(game, stat, first + 16);
   batting->lisp = -1;
   batting->movedup = -1;
 }
@@ -1379,10 +1333,9 @@ static void cw_box_read_batting_fields(CWBoxBatting *batting, CWData *stat, int 
  * the appearance, which are kept in the player's 'ph_batting' or
  * 'pr_batting': the batting fields of a bline for a phline, and runs,
  * stolen bases and caught stealing for a prline.
- * Returns 0 if the record is invalid.
  */
-static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CWData *stat,
-                                          int position)
+static void cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CWData *stat,
+                                           int position)
 {
   char *record = stat->data[0];
   int num_fields = (position == DWARE_POS_PH) ? 21 : 7;
@@ -1391,43 +1344,41 @@ static int cw_box_process_substitute_line(CWBoxscore *boxscore, CWGame *game, CW
   CWBoxBatting **batting;
 
   if (!cw_box_require_fields(game, stat, record, num_fields, num_fields)) {
-    return 0;
+    return;
   }
-  team = cw_data_get_item_int(stat, 3);
+  team = cw_data_get_item_int(game, stat, 3);
   if (!cw_box_validate_boxscore_value(game, record, "team", team, 0, 1)) {
-    return 0;
+    return;
   }
   player = cw_box_find_team_player(boxscore, stat->data[1], team, 1);
   if (player == NULL) {
-    fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in %s.\n",
-            game->game_id, stat->data[1], record);
-    return 0;
+    cw_game_warn(game, "cannot find entry for player '%s' listed in %s; skipping this record",
+                 stat->data[1], record);
+    return;
   }
   batting = (position == DWARE_POS_PH) ? &player->ph_batting : &player->pr_batting;
   if (*batting != NULL) {
-    fprintf(stderr, "WARNING: In %s, more than one %s record for player '%s'; using the first.\n",
-            game->game_id, record, stat->data[1]);
-    return 1;
+    cw_game_warn(game, "more than one %s record for player '%s'; using the first", record,
+                 stat->data[1]);
+    return;
   }
   *batting = cw_box_batting_create();
   if (position == DWARE_POS_PH) {
-    player->ph_inn = cw_data_get_item_int(stat, 2);
-    cw_box_read_batting_fields(*batting, stat, 4, 0);
+    player->ph_inn = cw_data_get_item_int(game, stat, 2);
+    cw_box_read_batting_fields(game, *batting, stat, 4, 0);
   }
   else {
-    player->pr_inn = cw_data_get_item_int(stat, 2);
-    (*batting)->r = cw_data_get_item_int(stat, 4);
-    (*batting)->sb = cw_data_get_item_int(stat, 5);
-    (*batting)->cs = cw_data_get_item_int(stat, 6);
+    player->pr_inn = cw_data_get_item_int(game, stat, 2);
+    (*batting)->r = cw_data_get_item_int(game, stat, 4);
+    (*batting)->sb = cw_data_get_item_int(game, stat, 5);
+    (*batting)->cs = cw_data_get_item_int(game, stat, 6);
   }
   cw_box_position_list_prepend(&player->positions, position);
-  return 1;
 }
 
-int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
+static void cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
 {
   int i, slot, team, seq, pos;
-  int invalid = 0;
   CWData *stat;
   CWBoxEvent *event;
   CWBoxPlayer *player;
@@ -1446,24 +1397,20 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
 
   for (stat = game->first_stat; stat; stat = stat->next) {
     if (stat->num_data == 0) {
-      fprintf(stderr, "WARNING: In %s, skipping empty stat record.\n", game->game_id);
-      invalid++;
+      cw_game_warn(game, "skipping empty stat record");
       continue;
     }
     if (!strcmp(stat->data[0], "bline")) {
       if (!cw_box_require_fields(game, stat, "bline", 22, 22)) {
-        invalid++;
         continue;
       }
-      slot = cw_data_get_item_int(stat, 3);
-      team = cw_data_get_item_int(stat, 2);
-      seq = cw_data_get_item_int(stat, 4);
+      slot = cw_data_get_item_int(game, stat, 3);
+      team = cw_data_get_item_int(game, stat, 2);
+      seq = cw_data_get_item_int(game, stat, 4);
       if (!cw_box_validate_boxscore_value(game, "bline", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
       if (!cw_box_validate_boxscore_value(game, "bline", "slot", slot, 0, 9)) {
-        invalid++;
         continue;
       }
 
@@ -1476,20 +1423,18 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         /* Record for starter */
         player = cw_box_get_starter(boxscore, team, slot);
         if (player == NULL) {
-          fprintf(stderr,
-                  "WARNING: In %s, bline for '%s' refers to team %d slot %d with no starter.\n",
-                  game->game_id, stat->data[1], team, slot);
-          invalid++;
+          cw_game_warn(
+            game, "bline for '%s' refers to team %d slot %d with no starter; skipping this record",
+            stat->data[1], team, slot);
           continue;
         }
       }
       else {
         if (boxscore->slots[slot][team] == NULL) {
-          fprintf(
-            stderr,
-            "WARNING: In %s, bline for '%s' is a substitute in team %d slot %d with no starter.\n",
-            game->game_id, stat->data[1], team, slot);
-          invalid++;
+          cw_game_warn(game,
+                       "bline for '%s' is a substitute in team %d slot %d with no starter; "
+                       "skipping this record",
+                       stat->data[1], team, slot);
           continue;
         }
         player = cw_box_player_create(stat->data[1], "");
@@ -1501,7 +1446,7 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         boxscore->slots[slot][team] = player;
       }
 
-      cw_box_read_batting_fields(player->batting, stat, 5, 1);
+      cw_box_read_batting_fields(game, player->batting, stat, 5, 1);
       boxscore->score[team] += player->batting->r;
       boxscore->hits[team] += player->batting->h;
       for (i = 1; i <= player->batting->b2; i++) {
@@ -1532,20 +1477,18 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
     }
     else if (!strcmp(stat->data[0], "pline")) {
       if (!cw_box_require_fields(game, stat, "pline", 21, 21)) {
-        invalid++;
         continue;
       }
-      team = cw_data_get_item_int(stat, 2);
-      seq = cw_data_get_item_int(stat, 3);
+      team = cw_data_get_item_int(game, stat, 2);
+      seq = cw_data_get_item_int(game, stat, 3);
       if (!cw_box_validate_boxscore_value(game, "pline", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
 
       if (boxscore->pitchers[team] == NULL) {
-        fprintf(stderr, "WARNING: In %s, pline for '%s' but team %d has no starting pitcher.\n",
-                game->game_id, stat->data[1], team);
-        invalid++;
+        cw_game_warn(game,
+                     "pline for '%s' but team %d has no starting pitcher; skipping this record",
+                     stat->data[1], team);
         continue;
       }
       if (seq == 1) {
@@ -1560,23 +1503,23 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         boxscore->pitchers[team] = pitcher;
       }
       pitcher->pitching->g = 1;
-      pitcher->pitching->outs = cw_data_get_item_int(stat, 4);
-      pitcher->pitching->xb = cw_data_get_item_int(stat, 5);
-      pitcher->pitching->bf = cw_data_get_item_int(stat, 6);
-      pitcher->pitching->h = cw_data_get_item_int(stat, 7);
-      pitcher->pitching->b2 = cw_data_get_item_int(stat, 8);
-      pitcher->pitching->b3 = cw_data_get_item_int(stat, 9);
-      pitcher->pitching->hr = cw_data_get_item_int(stat, 10);
-      pitcher->pitching->r = cw_data_get_item_int(stat, 11);
-      pitcher->pitching->er = cw_data_get_item_int(stat, 12);
-      pitcher->pitching->bb = cw_data_get_item_int(stat, 13);
-      pitcher->pitching->ibb = cw_data_get_item_int(stat, 14);
-      pitcher->pitching->so = cw_data_get_item_int(stat, 15);
-      pitcher->pitching->hb = cw_data_get_item_int(stat, 16);
-      pitcher->pitching->wp = cw_data_get_item_int(stat, 17);
-      pitcher->pitching->bk = cw_data_get_item_int(stat, 18);
-      pitcher->pitching->sh = cw_data_get_item_int(stat, 19);
-      pitcher->pitching->sf = cw_data_get_item_int(stat, 20);
+      pitcher->pitching->outs = cw_data_get_item_int(game, stat, 4);
+      pitcher->pitching->xb = cw_data_get_item_int(game, stat, 5);
+      pitcher->pitching->bf = cw_data_get_item_int(game, stat, 6);
+      pitcher->pitching->h = cw_data_get_item_int(game, stat, 7);
+      pitcher->pitching->b2 = cw_data_get_item_int(game, stat, 8);
+      pitcher->pitching->b3 = cw_data_get_item_int(game, stat, 9);
+      pitcher->pitching->hr = cw_data_get_item_int(game, stat, 10);
+      pitcher->pitching->r = cw_data_get_item_int(game, stat, 11);
+      pitcher->pitching->er = cw_data_get_item_int(game, stat, 12);
+      pitcher->pitching->bb = cw_data_get_item_int(game, stat, 13);
+      pitcher->pitching->ibb = cw_data_get_item_int(game, stat, 14);
+      pitcher->pitching->so = cw_data_get_item_int(game, stat, 15);
+      pitcher->pitching->hb = cw_data_get_item_int(game, stat, 16);
+      pitcher->pitching->wp = cw_data_get_item_int(game, stat, 17);
+      pitcher->pitching->bk = cw_data_get_item_int(game, stat, 18);
+      pitcher->pitching->sh = cw_data_get_item_int(game, stat, 19);
+      pitcher->pitching->sf = cw_data_get_item_int(game, stat, 20);
       pitcher->pitching->ab = -1;
       pitcher->pitching->gdp = -1;
       pitcher->pitching->xi = -1;
@@ -1588,33 +1531,29 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
     }
     else if (!strcmp(stat->data[0], "dline")) {
       if (!cw_box_require_fields(game, stat, "dline", 12, 12)) {
-        invalid++;
         continue;
       }
-      team = cw_data_get_item_int(stat, 2);
-      seq = cw_data_get_item_int(stat, 3);
-      pos = cw_data_get_item_int(stat, 4);
+      team = cw_data_get_item_int(game, stat, 2);
+      seq = cw_data_get_item_int(game, stat, 3);
+      pos = cw_data_get_item_int(game, stat, 4);
       if (!cw_box_validate_boxscore_value(game, "dline", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
       if (seq < 1) {
-        fprintf(stderr,
-                "WARNING: In %s, invalid sequence %d in dline record "
-                "(valid values are 1 or more).\n",
-                game->game_id, seq);
-        invalid++;
+        cw_game_warn(
+          game,
+          "invalid sequence %d in dline record (valid values are 1 or more); skipping this record",
+          seq);
         continue;
       }
       if (!cw_box_validate_boxscore_value(game, "dline", "position", pos, 1, 9)) {
-        invalid++;
         continue;
       }
       player = cw_box_find_team_player(boxscore, stat->data[1], team, (pos != 1) ? 1 : 0);
       if (player == NULL) {
-        fprintf(stderr, "WARNING: In %s, cannot find entry for player '%s' listed in dline.\n",
-                game->game_id, stat->data[1]);
-        invalid++;
+        cw_game_warn(game,
+                     "cannot find entry for player '%s' listed in dline; skipping this record",
+                     stat->data[1]);
         continue;
       }
       dlines[num_dlines].player = player;
@@ -1629,32 +1568,30 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       if (pos == player->start_position) {
         player->fielding[pos]->gs = 1;
       }
-      player->fielding[pos]->outs = cw_data_get_item_int(stat, 5);
-      player->fielding[pos]->po = cw_data_get_item_int(stat, 6);
-      player->fielding[pos]->a = cw_data_get_item_int(stat, 7);
-      player->fielding[pos]->e = cw_data_get_item_int(stat, 8);
+      player->fielding[pos]->outs = cw_data_get_item_int(game, stat, 5);
+      player->fielding[pos]->po = cw_data_get_item_int(game, stat, 6);
+      player->fielding[pos]->a = cw_data_get_item_int(game, stat, 7);
+      player->fielding[pos]->e = cw_data_get_item_int(game, stat, 8);
       boxscore->errors[team] += player->fielding[pos]->e;
-      player->fielding[pos]->dp = cw_data_get_item_int(stat, 9);
-      player->fielding[pos]->tp = cw_data_get_item_int(stat, 10);
-      player->fielding[pos]->pb = cw_data_get_item_int(stat, 11);
+      player->fielding[pos]->dp = cw_data_get_item_int(game, stat, 9);
+      player->fielding[pos]->tp = cw_data_get_item_int(game, stat, 10);
+      player->fielding[pos]->pb = cw_data_get_item_int(game, stat, 11);
       player->fielding[pos]->bip = -1;
       player->fielding[pos]->bf = -1;
       player->fielding[pos]->xi = -1;
     }
     else if (!strcmp(stat->data[0], "tline")) {
       if (!cw_box_require_fields(game, stat, "tline", 6, 6)) {
-        invalid++;
         continue;
       }
-      team = cw_data_get_item_int(stat, 1);
+      team = cw_data_get_item_int(game, stat, 1);
       if (!cw_box_validate_boxscore_value(game, "tline", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
-      boxscore->lob[team] = cw_data_get_item_int(stat, 2);
-      boxscore->er[team] = cw_data_get_item_count(stat, 3, &boxscore->er_incomplete[team]);
-      boxscore->dp[team] = cw_data_get_item_int(stat, 4);
-      boxscore->tp[team] = cw_data_get_item_int(stat, 5);
+      boxscore->lob[team] = cw_data_get_item_int(game, stat, 2);
+      boxscore->er[team] = cw_data_get_item_count(game, stat, 3, &boxscore->er_incomplete[team]);
+      boxscore->dp[team] = cw_data_get_item_int(game, stat, 4);
+      boxscore->tp[team] = cw_data_get_item_int(game, stat, 5);
     }
   }
 
@@ -1668,48 +1605,39 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       continue;
     }
     if (!strcmp(stat->data[0], "phline")) {
-      if (!cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PH)) {
-        invalid++;
-      }
+      cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PH);
     }
     else if (!strcmp(stat->data[0], "prline")) {
-      if (!cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PR)) {
-        invalid++;
-      }
+      cw_box_process_substitute_line(boxscore, game, stat, DWARE_POS_PR);
     }
   }
 
   for (stat = game->first_line; stat; stat = stat->next) {
     /* A team and at most 49 innings of runs; linescore[] holds 50 entries per team */
     if (!cw_box_require_fields(game, stat, "line", 2, 50)) {
-      invalid++;
       continue;
     }
-    team = cw_data_get_item_int(stat, 0);
+    team = cw_game_atoi(game, stat->data[0], "line");
     if (!cw_box_validate_boxscore_value(game, "line", "team", team, 0, 1)) {
-      invalid++;
       continue;
     }
     for (i = 1; i < stat->num_data; i++) {
-      boxscore->linescore[i][team] = cw_data_get_item_int(stat, i);
+      boxscore->linescore[i][team] = cw_game_atoi(game, stat->data[i], "line");
     }
   }
 
   for (stat = game->first_evdata; stat; stat = stat->next) {
     if (stat->num_data == 0) {
-      fprintf(stderr, "WARNING: In %s, skipping empty event record.\n", game->game_id);
-      invalid++;
+      cw_game_warn(game, "skipping empty event record");
       continue;
     }
     if (!strcmp(stat->data[0], "dpline")) {
       /* A team and at most 20 players; players[] holds 20 entries */
       if (!cw_box_require_fields(game, stat, "dpline event", 2, 22)) {
-        invalid++;
         continue;
       }
-      team = cw_data_get_item_int(stat, 1);
+      team = cw_data_get_item_int(game, stat, 1);
       if (!cw_box_validate_boxscore_value(game, "dpline event", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
       event = cw_box_add_event(&(boxscore->dp_list), -1, 1 - team, 0);
@@ -1719,12 +1647,10 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
     }
     else if (!strcmp(stat->data[0], "tpline")) {
       if (!cw_box_require_fields(game, stat, "tpline event", 2, 22)) {
-        invalid++;
         continue;
       }
-      team = cw_data_get_item_int(stat, 1);
+      team = cw_data_get_item_int(game, stat, 1);
       if (!cw_box_validate_boxscore_value(game, "tpline event", "team", team, 0, 1)) {
-        invalid++;
         continue;
       }
       event = cw_box_add_event(&(boxscore->tp_list), -1, 1 - team, 0);
@@ -1733,8 +1659,6 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       }
     }
   }
-
-  return invalid == 0;
 }
 
 /*
@@ -1749,8 +1673,7 @@ CWBoxscore *cw_box_create(CWGame *game)
   char *date = cw_game_info_lookup(game, "date");
 
   if (date == NULL || strlen(date) < 10) {
-    fprintf(stderr, "WARNING: In %s, missing or invalid date (%s); omitting this game.\n",
-            game->game_id, (date != NULL) ? date : "none");
+    cw_game_fail(game, "missing or invalid date (%s)", (date != NULL) ? date : "none");
     return NULL;
   }
 
@@ -1802,15 +1725,13 @@ CWBoxscore *cw_box_create(CWGame *game)
     cw_box_iterate_game(boxscore, game);
   }
   else {
-    /* There is no play-by-play; this is a new "boxscore event file" */
-    if (!cw_box_process_boxscore_file(boxscore, game)) {
-      fprintf(stderr,
-              "WARNING: In %s, invalid records in boxscore event file; omitting this game.\n",
-              game->game_id);
-      cw_box_cleanup(boxscore);
-      free(boxscore);
-      return NULL;
-    }
+    /* There is no play-by-play; this is a boxscore event file */
+    cw_box_process_boxscore_file(boxscore, game);
+  }
+  if (game->failure != NULL) {
+    cw_box_cleanup(boxscore);
+    free(boxscore);
+    return NULL;
   }
 
   for (t = 0; t <= 1; t++) {

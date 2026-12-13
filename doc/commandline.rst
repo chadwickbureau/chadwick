@@ -47,3 +47,20 @@ its full set of options.
      - The earliest date to process (inclusive)
    * - ``-y``
      - Specifies the year to use (four digits)
+
+Errors and warnings
+-------------------
+
+Problems in the input are reported on standard error, one line each.
+
+A **warning** reports a problem in a game, and what was skipped or
+assumed because of it; the game is written. For example::
+
+   WARNING: In ANA202404050, invalid play string at event 3 (event "Q8", stort001 batting); game state from this play on may be incorrect.
+
+An **error** omits the game from the output, and the tool goes on to the
+next game. Only a game with no date, or an invalid one, is omitted::
+
+   ERROR: In ANA202404050, no date; omitting this game.
+
+Neither affects the exit status.
