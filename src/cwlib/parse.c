@@ -61,6 +61,8 @@ void cw_event_data_copy(CWEventData *dest, CWEventData *src)
     dest->sb_flag[i] = src->sb_flag[i];
     dest->cs_flag[i] = src->cs_flag[i];
     dest->po_flag[i] = src->po_flag[i];
+    dest->cs_base[i] = src->cs_base[i];
+    dest->pocs_flag[i] = src->pocs_flag[i];
   }
 
   dest->fielded_by = src->fielded_by;
@@ -389,11 +391,11 @@ static void cw_parse_event_initialize(CWEventData *event)
     event->primary_out_flag[i] = 0;
     event->muff_flag[i] = 0;
     strcpy(event->play[i], "");
-  }
-  for (i = 1; i <= 3; i++) {
     event->sb_flag[i] = 0;
     event->cs_flag[i] = 0;
     event->po_flag[i] = 0;
+    event->cs_base[i] = 0;
+    event->pocs_flag[i] = 0;
   }
   event->sh_flag = 0;
   event->sf_flag = 0;
@@ -578,7 +580,7 @@ static void cw_parse_flag(CWParserState *state)
 static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, int safe,
                                      int baseFrom, int baseTo)
 {
-  int i, num_errors;
+  int i, num_errors, cs_base;
   int is_error = 0;
 
   if (baseFrom < 0 || baseFrom > 3) {
@@ -707,9 +709,9 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
        * W.1X3(CS3(15)), is treated like a wrapper around the fielding credit on the
        * out (or attempted out).
        */
-      if (safe || baseFrom < 1 || baseFrom > 3 || state->sym - '0' != baseTo ||
-          event->play[baseFrom][0] != '\0' || event->cs_flag[baseFrom] ||
-          event->po_flag[baseFrom]) {
+      cs_base = state->sym - '0';
+      if (safe || cs_base <= baseFrom || cs_base < 2 || cs_base > baseTo ||
+          event->cs_flag[baseFrom]) {
         return cw_parse_invalid(state);
       }
       if (cw_parse_nextsym(state) != '(') {
@@ -723,7 +725,11 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
       if (!cw_parse_advance_modifier(state, event, safe, baseFrom, baseTo)) {
         return 0;
       }
+      if (cs_base < baseTo && event->num_errors == num_errors) {
+        return cw_parse_invalid(state);
+      }
       event->cs_flag[baseFrom] = 1;
+      event->cs_base[baseFrom] = cs_base;
       /* As for a caught stealing as the primary event, an error on the
        * attempt is not a fielding error on a batted ball */
       for (i = num_errors; i < event->num_errors; i++) {
@@ -1081,6 +1087,7 @@ static int cw_parse_caught_stealing(CWParserState *state, CWEventData *event, in
   if (state->sym >= '2' && state->sym <= '4') {
     /* CSH is converted to CS4 in initialization */
     event->cs_flag[runner = state->sym - '1'] = 1;
+    event->cs_base[runner] = state->sym - '0';
   }
   else {
     return cw_parse_invalid(state);
@@ -1610,6 +1617,7 @@ static int cw_parse_pickoff_caught_stealing(CWParserState *state, CWEventData *e
     return cw_parse_invalid(state);
   }
   event->po_flag[state->sym - '1'] = 1;
+  event->pocs_flag[state->sym - '1'] = 1;
   return cw_parse_caught_stealing(state, event, flags);
 }
 
