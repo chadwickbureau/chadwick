@@ -1209,6 +1209,25 @@ static int cw_box_require_fields(CWGame *game, CWData *stat, char *record, int m
   return 0;
 }
 
+static void cw_box_warn_unknown_record(CWGame *game, CWData *first, CWData *stat, char *kind)
+{
+  CWData *data;
+  int count = 0;
+
+  for (data = first; data != stat; data = data->next) {
+    if (data->num_data > 0 && !strcmp(data->data[0], stat->data[0])) {
+      return;
+    }
+  }
+  for (data = stat; data; data = data->next) {
+    if (data->num_data > 0 && !strcmp(data->data[0], stat->data[0])) {
+      count++;
+    }
+  }
+  cw_game_warn(game, "unknown %s record type '%s'; skipping %d %s", kind, stat->data[0], count,
+               (count == 1) ? "record" : "records");
+}
+
 /*
  * A position from a dline record, held until all the records of the game
  * are read so that each player's positions can be ordered by sequence.
@@ -1593,6 +1612,10 @@ static void cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       boxscore->dp[team] = cw_data_get_item_int(game, stat, 4);
       boxscore->tp[team] = cw_data_get_item_int(game, stat, 5);
     }
+    else if (strcmp(stat->data[0], "phline") != 0 && strcmp(stat->data[0], "prline") != 0 &&
+             strcmp(stat->data[0], "btline") != 0 && strcmp(stat->data[0], "dtline") != 0) {
+      cw_box_warn_unknown_record(game, game->first_stat, stat, "stat");
+    }
   }
 
   /* A player's positions come from his dline records, in sequence order,
@@ -1657,6 +1680,11 @@ static void cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
       for (i = 2; i < stat->num_data; i++) {
         event->players[i - 2] = stat->data[i];
       }
+    }
+    /* The counts in these records are taken from the bline and pline records */
+    else if (strcmp(stat->data[0], "hrline") != 0 && strcmp(stat->data[0], "sbline") != 0 &&
+             strcmp(stat->data[0], "csline") != 0 && strcmp(stat->data[0], "hpline") != 0) {
+      cw_box_warn_unknown_record(game, game->first_evdata, stat, "event");
     }
   }
 }
