@@ -30,6 +30,7 @@ press *
 #include "util.h"
 #include "game.h"
 #include "file.h"
+#include "parse.h"
 
 void cw_game_warn(CWGame *game, const char *format, ...)
 {
@@ -817,7 +818,7 @@ static CWGame *cw_game_read_record(FILE *file)
         if (pitHand != ' ') {
           game->last_event->pitcher_hand = pitHand;
           XCOPY(game->last_event->pitcher_hand_id, pitHandPitcher)
-          if (strcmp(play, "NP") != 0) {
+          if (!cw_event_is_no_play(play)) {
             /* padj applies to the next non-NP play */
             pitHand = ' ';
             strcpy(pitHandPitcher, "");

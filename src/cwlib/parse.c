@@ -581,6 +581,9 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
   int i, num_errors;
   int is_error = 0;
 
+  if (baseFrom < 0 || baseFrom > 3) {
+    return cw_parse_invalid(state);
+  }
   if (isfielder(state->sym) || state->sym == 'E') {
     if (state->sym == 'E') {
       is_error = 1;
@@ -633,32 +636,14 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
 
     if (state->sym == '/') {
       cw_parse_flag(state);
-      if (!strcmp(state->token, "TH") || !strcmp(state->token, "TH1") ||
-          !strcmp(state->token, "TH2") || !strcmp(state->token, "TH3") ||
-          !strcmp(state->token, "THH")) {
-        if (is_error) {
-          /* /TH flag occasionally appears at the end of an out credit.
-           * Without this check, an earlier error in the string would
-           * get flagged incorrectly as a throwing error.
-           */
-          cw_event_set_last_error_type(event, 'T');
-        }
+      if (!strncmp(state->token, "TH", 2) && is_error) {
+        /* /TH flag occasionally appears at the end of an out credit.
+         * Without this check, an earlier error in the string would
+         * get flagged incorrectly as a throwing error.
+         */
+        cw_event_set_last_error_type(event, 'T');
       }
-      else if (!strcmp(state->token, "INT") || !strcmp(state->token, "BINT") ||
-               !strcmp(state->token, "OBS") ||
-               /* accept interference and obstruction flags */
-               !strcmp(state->token, "G") || !strcmp(state->token, "U") ||
-               /* a few fielder's choice plays have these modifiers on the putout */
-               !strcmp(state->token, "AP") ||
-               /* 1X3(15/AP) appears in 2005SFN.EVN; appeal play? */
-               !strcmp(state->token, "BR") ||
-               /* 1X2(6/BR) appears in NYA195605132 */
-               !strcmp(state->token, "FO")) {
-        /* 1X2(6E4/FO) appears in LAN201509150 */
-      }
-      else {
-        return cw_parse_invalid(state);
-      }
+      /* Other flags, such as /INT and /OBS, are accepted silently */
     }
 
     if (state->sym == '(') {
@@ -706,9 +691,6 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
       }
       /* just silently accept throw flags for now */
     }
-    else if (!strcmp(state->token, "THH") || !strcmp(state->token, "INT")) {
-      /* silently accept interference flag */
-    }
     else if (!strcmp(state->token, "SB")) {
       /* A SB has been awarded once (in 2025) on a BK primary event,
        * making stolen bases in the secondary event grammatically legal
@@ -750,9 +732,7 @@ static int cw_parse_advance_modifier(CWParserState *state, CWEventData *event, i
         }
       }
     }
-    else {
-      return cw_parse_invalid(state);
-    }
+    /* Other modifiers, such as (INT), are accepted silently */
   }
 
   if (state->sym == ')') {
@@ -2122,6 +2102,11 @@ typedef struct {
   char event_string[5];
   int (*parse_func)(CWParserState *, CWEventData *, int);
 } cw_parse_table_entry;
+
+int cw_event_is_no_play(const char *text)
+{
+  return (!strncmp(text, "NP", 2) && (text[2] == '\0' || text[2] == '/'));
+}
 
 int cw_parse_event(char *text, CWEventData *event)
 {

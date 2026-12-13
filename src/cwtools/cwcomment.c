@@ -75,7 +75,7 @@ DECLARE_FIELDFUNC(cwcomment_event_number)
   }
   else {
     return cw_recwriter_emit_int(writer,
-                                 (!strcmp(gameiter->event->event_text, "NP"))
+                                 (cw_event_is_no_play(gameiter->event->event_text))
                                    ? gameiter->state->event_count
                                    : gameiter->state->event_count + 1,
                                  3);
