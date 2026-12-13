@@ -38,6 +38,8 @@
 - An integer value out of range made every later integer value in the run read as invalid.
 - An integer value with anything besides the number in it, such as `3"` or `1 `, was read as the
   number without a warning; it now gives a warning.
+- The modern rule on awarding a game pitched (or game finished) - the pitcher must throw a pitch
+  or some other game action must occur - is now implemented consistently.
 
 # [0.11.0] - 2026-09-10
 
