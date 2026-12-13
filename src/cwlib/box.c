@@ -1123,12 +1123,12 @@ static void cw_box_iterate_game(CWBoxscore *boxscore, CWGame *game)
     defense = 1 - gameiter->state->batting_team;
     pitches = cw_gameiter_event_pitches(gameiter);
     action =
-      strcmp(gameiter->event->event_text, "NP") != 0 || pitches[strspn(pitches, ".")] != '\0';
+      !cw_event_is_no_play(gameiter->event->event_text) || pitches[strspn(pitches, ".")] != '\0';
     if (action && !fielded[defense]) {
       cw_box_credit_starters(boxscore, gameiter, defense);
       fielded[defense] = 1;
     }
-    if (strcmp(gameiter->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gameiter->event->event_text)) {
       if (boxscore->pitchers[1 - gameiter->state->batting_team] != NULL) {
         boxscore->pitchers[1 - gameiter->state->batting_team]->pitching->g = 1;
       }

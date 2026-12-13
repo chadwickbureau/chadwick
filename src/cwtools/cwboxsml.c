@@ -1239,7 +1239,7 @@ static void cwbox_actions(XMLNode *parent, CWGame *game, CWBoxscore *boxscore, C
   while (gameiter->event != NULL) {
     CWAppearance *sub = gameiter->event->first_sub;
 
-    if (strcmp(gameiter->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gameiter->event->event_text)) {
       cwbox_action_baseball_play(node, gameiter, visitors, home, seq++);
     }
 

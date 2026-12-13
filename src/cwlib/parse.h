@@ -121,6 +121,11 @@ void cw_event_data_copy(CWEventData *dest, CWEventData *src);
 
 int cw_parse_event(char *text, CWEventData *event);
 
+/*
+ * Returns nonzero if 'text' is a no-play (NP), with or without flags.
+ */
+int cw_event_is_no_play(const char *text);
+
 int cw_event_is_batter(CWEventData *event);
 int cw_event_is_official_ab(CWEventData *event);
 int cw_event_runner_put_out(CWEventData *event, int runner);

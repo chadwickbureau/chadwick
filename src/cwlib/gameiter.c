@@ -805,7 +805,7 @@ void cw_gameiter_reset(CWGameIterator *gameiter)
   }
 
   if (gameiter->event) {
-    if (strcmp(gameiter->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gameiter->event->event_text)) {
       gameiter->state->batter_hand = gameiter->event->batter_hand;
       gameiter->state->pitcher_hand = gameiter->event->pitcher_hand;
       gameiter->parse_ok = cw_parse_event(gameiter->event->event_text, gameiter->event_data);
@@ -915,7 +915,7 @@ void cw_gameiter_next(CWGameIterator *gameiter)
     gameiter->pa_pitches = gameiter->event->pitches;
   }
 
-  if (strcmp(gameiter->event->event_text, "NP") != 0) {
+  if (!cw_event_is_no_play(gameiter->event->event_text)) {
     cw_gamestate_update(gameiter->state, gameiter->event->batter, gameiter->event_data);
   }
   else {
@@ -968,7 +968,7 @@ void cw_gameiter_next(CWGameIterator *gameiter)
       }
     }
   }
-  if (gameiter->event && strcmp(gameiter->event->event_text, "NP") != 0) {
+  if (gameiter->event && !cw_event_is_no_play(gameiter->event->event_text)) {
     int i;
     gameiter->state->batter_hand = gameiter->event->batter_hand;
     gameiter->state->pitcher_hand = gameiter->event->pitcher_hand;
@@ -1007,7 +1007,7 @@ void cw_gameiter_next(CWGameIterator *gameiter)
 int cw_gameiter_runner_fate(CWGameIterator *orig_gameiter, int base)
 {
   CWGameIterator *gameiter;
-  if (strcmp(orig_gameiter->event->event_text, "NP") != 0) {
+  if (!cw_event_is_no_play(orig_gameiter->event->event_text)) {
     if (orig_gameiter->event_data->advance[base] == 0 ||
         orig_gameiter->event_data->advance[base] >= 4) {
       return orig_gameiter->event_data->advance[base];
@@ -1018,7 +1018,7 @@ int cw_gameiter_runner_fate(CWGameIterator *orig_gameiter, int base)
   cw_gameiter_next(gameiter);
   while (gameiter->event != NULL && gameiter->state->inning == orig_gameiter->state->inning &&
          gameiter->state->batting_team == orig_gameiter->state->batting_team) {
-    if (strcmp(gameiter->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gameiter->event->event_text)) {
       base = gameiter->event_data->advance[base];
       if (base < 1 || base > 3) {
         break;

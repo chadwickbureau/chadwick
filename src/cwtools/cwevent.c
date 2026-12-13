@@ -70,7 +70,7 @@ int cwevent_future_runs(CWGameIterator *orig_gameiter)
   cw_gameiter_next(gameiter);
   while (gameiter->event != NULL && gameiter->state->inning == orig_gameiter->state->inning &&
          gameiter->state->batting_team == orig_gameiter->state->batting_team) {
-    if (strcmp(gameiter->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gameiter->event->event_text)) {
       runs += cw_event_runs_on_play(gameiter->event_data);
     }
     cw_gameiter_next(gameiter);
@@ -691,7 +691,7 @@ DECLARE_FIELDFUNC(cwevent_responsible_pitcher3)
 DECLARE_FIELDFUNC(cwevent_new_game_flag)
 {
   CWEvent *event = gameiter->event->prev;
-  while (event && !strcmp(event->event_text, "NP")) {
+  while (event && cw_event_is_no_play(event->event_text)) {
     event = event->prev;
   }
   return cw_recwriter_emit_flag(writer, event == NULL);
@@ -701,7 +701,7 @@ DECLARE_FIELDFUNC(cwevent_new_game_flag)
 DECLARE_FIELDFUNC(cwevent_end_game_flag)
 {
   CWEvent *event = gameiter->event->next;
-  while (event && !strcmp(event->event_text, "NP")) {
+  while (event && cw_event_is_no_play(event->event_text)) {
     event = event->next;
   }
   return cw_recwriter_emit_flag(writer, (event == NULL));
@@ -983,7 +983,7 @@ DECLARE_FIELDFUNC(cwevent_start_half_inning)
         event->batting_team != gameiter->event->batting_team) {
       return cw_recwriter_emit_flag(writer, 1);
     }
-    else if (strcmp(event->event_text, "NP") != 0) {
+    else if (!cw_event_is_no_play(event->event_text)) {
       return cw_recwriter_emit_flag(writer, 0);
     }
     else {
@@ -1004,7 +1004,7 @@ DECLARE_FIELDFUNC(cwevent_end_half_inning)
         event->batting_team != gameiter->event->batting_team) {
       return cw_recwriter_emit_flag(writer, 1);
     }
-    else if (strcmp(event->event_text, "NP") != 0) {
+    else if (!cw_event_is_no_play(event->event_text)) {
       return cw_recwriter_emit_flag(writer, 0);
     }
     else {
@@ -1066,7 +1066,7 @@ DECLARE_FIELDFUNC(cwevent_truncated_pa_flag)
   cw_gameiter_next(gi);
   while (gi->event != NULL && gi->state->inning == gameiter->state->inning &&
          gi->state->batting_team == gameiter->state->batting_team) {
-    if (strcmp(gi->event->event_text, "NP") != 0) {
+    if (!cw_event_is_no_play(gi->event->event_text)) {
       if (cw_event_is_batter(gi->event_data)) {
         cw_gameiter_cleanup(gi);
         free(gi);
@@ -1691,7 +1691,7 @@ void cwevent_process_game(CWOutput *output, CWGame *game, CWRoster *visitors, CW
   while (gameiter->event != NULL) {
     CWEvent *event = gameiter->event;
 
-    if (!strcmp(event->event_text, "NP")) {
+    if (cw_event_is_no_play(event->event_text)) {
       cw_gameiter_next(gameiter);
       continue;
     }

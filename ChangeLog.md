@@ -17,6 +17,7 @@
 - Warnings are emitted as one line per warning, in a standardised format.
 - Invalid boxscore files are translated on a best-effort basis with problematic records omitted (with
   warnings issues), rather than simply omitting the whole game.
+- Parsing of play notation is generally more tolerant of unexpected flags.
 
 ## Fixed
 - In `cwdaily`, stats of a pitcher who left the game and then re-entered the lineup appeared
