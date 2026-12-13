@@ -1130,10 +1130,13 @@ static int cw_parse_caught_stealing(CWParserState *state, CWEventData *event, in
       else {
         return cw_parse_invalid(state);
       }
+    }
+    else {
+      return cw_parse_invalid(state);
+    }
 
-      if (state->sym != ')') {
-        return cw_parse_invalid(state);
-      }
+    if (state->sym != ')') {
+      return cw_parse_invalid(state);
     }
   }
 
