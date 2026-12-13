@@ -303,14 +303,10 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
       boxscore->slots[i][t]->start_position = app->pos;
       if (app->pos < 10) {
         boxscore->slots[i][t]->fielding[app->pos] = cw_box_fielding_create();
-        /* Under modern rules, players only receive credit for a game
-	         in the field when they appear there for at least one event.
-	       */
       }
       if (app->pos == 1) {
         boxscore->pitchers[t] = cw_box_pitcher_create(app->player_id, app->name);
         boxscore->pitchers[t]->player = boxscore->slots[i][t];
-        boxscore->pitchers[t]->pitching->g = 1;
         boxscore->pitchers[t]->pitching->gs = 1;
       }
     }
@@ -397,17 +393,6 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
       CWBoxFielding *fielding = boxscore->slots[sub->slot][sub->team]->fielding[sub->pos];
       if (fielding == NULL) {
         boxscore->slots[sub->slot][sub->team]->fielding[sub->pos] = cw_box_fielding_create();
-        /* The mere announcement of a player at a position does not award
-         * him a game played at the position (under modern rules).
-         * Therefore, the game played is set when processing fielding credits
-         * for events.
-         * A future enhancement would allow this to be configurable,
-         * as previously the convention was to award a game played at
-         * a position if the player was listed in the lineup.
-         * (See e.g. Lou Gehrig's appearances at shortstop.)
-         *
-         * boxscore->slots[sub->slot][sub->team]->fielding[sub->pos]->g = 1;
-         */
       }
     }
 
@@ -435,7 +420,6 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
 
       CWBoxPitcher *pitcher = cw_box_pitcher_create(sub->player_id, sub->name);
       pitcher->player = boxscore->slots[sub->slot][sub->team];
-      pitcher->pitching->g = 1;
       boxscore->pitchers[sub->team]->next = pitcher;
       pitcher->prev = boxscore->pitchers[sub->team];
       boxscore->pitchers[sub->team] = pitcher;
@@ -655,6 +639,9 @@ static void cw_box_pitch_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 
   pitch = cw_gameiter_event_pitches(gameiter);
   while (*pitch != '\0') {
+    if (*pitch != '.') {
+      pitcher->pitching->g = 1;
+    }
     if (cw_pitch_ball_thrown(*pitch)) {
       player->batting->pitches++;
       pitcher->pitching->pitches++;
@@ -1147,6 +1134,9 @@ static void cw_box_iterate_game(CWBoxscore *boxscore, CWGame *game)
 
     cw_box_pitch_stats(boxscore, gameiter);
     if (strcmp(gameiter->event->event_text, "NP") != 0) {
+      if (boxscore->pitchers[1 - gameiter->state->batting_team] != NULL) {
+        boxscore->pitchers[1 - gameiter->state->batting_team]->pitching->g = 1;
+      }
       cw_box_batter_stats(boxscore, gameiter);
       cw_box_runner_stats(boxscore, gameiter);
       cw_box_fielder_stats(boxscore, gameiter);
@@ -1784,17 +1774,21 @@ CWBoxscore *cw_box_create(CWGame *game)
   }
 
   for (t = 0; t <= 1; t++) {
-    if (boxscore->pitchers[t] == NULL) {
+    pitcher = boxscore->pitchers[t];
+    while (pitcher != NULL && !pitcher->pitching->g) {
+      pitcher = pitcher->prev;
+    }
+    if (pitcher == NULL) {
       continue;
     }
-    if (boxscore->pitchers[t]->prev == NULL) {
-      boxscore->pitchers[t]->pitching->cg = 1;
-      if (boxscore->pitchers[t]->pitching->r == 0) {
-        boxscore->pitchers[t]->pitching->sho = 1;
+    if (pitcher->prev == NULL) {
+      pitcher->pitching->cg = 1;
+      if (pitcher->pitching->r == 0) {
+        pitcher->pitching->sho = 1;
       }
     }
     else {
-      boxscore->pitchers[t]->pitching->gf = 1;
+      pitcher->pitching->gf = 1;
     }
   }
   if (cw_game_info_lookup(game, "wp") != NULL) {

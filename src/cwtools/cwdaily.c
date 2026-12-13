@@ -232,11 +232,6 @@ DECLARE_FIELDFUNC(cwdaily_B_G_PR)
   return cw_recwriter_emit(writer, "0");
 }
 
-DECLARE_FIELDFUNC(cwdaily_P_G)
-{
-  return cw_recwriter_emit(writer, "%d", (player->fielding[1] != NULL) ? 1 : 0);
-}
-
 /*
  * Whether a pitching entry belongs to the row of the given batting order entry.
  * A player who leaves a game and returns has a row for each stint, so the
@@ -248,6 +243,20 @@ static int cwdaily_pitcher_in_entry(CWBoxPitcher *pitcher, CWBoxPlayer *player)
     return pitcher->player == player;
   }
   return !strcmp(pitcher->player_id, player->player_id);
+}
+
+/* A game pitched, if any of the row's pitching entries is credited with one. */
+DECLARE_FIELDFUNC(cwdaily_P_G)
+{
+  CWBoxPitcher *pitcher = box->pitchers[team];
+  if (player->fielding[1] != NULL) {
+    for (; pitcher != NULL; pitcher = pitcher->prev) {
+      if (cwdaily_pitcher_in_entry(pitcher, player) && pitcher->pitching->g > 0) {
+        return cw_recwriter_emit(writer, "1");
+      }
+    }
+  }
+  return cw_recwriter_emit(writer, "0");
 }
 
 #define DECLARE_PITCHING_CATEGORY(funcname, cat)                                                  \
