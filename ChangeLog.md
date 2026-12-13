@@ -40,6 +40,8 @@
   number without a warning; it now gives a warning.
 - The modern rule on awarding a game pitched (or game finished) - the pitcher must throw a pitch
   or some other game action must occur - is now implemented consistently.
+- A game started at a position is credited to the players in the field on defense when the first
+  action takes place.
 
 # [0.11.0] - 2026-09-10
 

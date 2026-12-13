@@ -407,7 +407,8 @@ DECLARE_FIELDFUNC(cwdaily_P_STRIKE)
 #define DECLARE_FIELDING_STARTER(funcname, pos)                                                   \
   DECLARE_FIELDFUNC(funcname)                                                                     \
   {                                                                                               \
-    return cw_recwriter_emit(writer, "%d", (player->start_position == pos) ? 1 : 0);              \
+    return cw_recwriter_emit(writer, "%d",                                                        \
+                             (player->fielding[pos] != NULL) ? player->fielding[pos]->gs : 0);    \
   }
 
 #define DECLARE_FIELDING_TC(funcname, pos)                                                        \
