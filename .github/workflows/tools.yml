@@ -101,7 +101,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
-          install: mingw-w64-x86_64-toolchain make automake autoconf libtool
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-toolchain make automake autoconf libtool
       - name: Configure build with autotools
         run: |
           libtoolize
@@ -113,7 +114,7 @@ jobs:
         run: |
           make
           make install
-          cp /mingw64/bin/cw*.exe .
+          cp "$MINGW_PREFIX"/bin/cw*.exe .
       - name: Store built Windows binaries
         uses: actions/upload-artifact@v7
         with:
