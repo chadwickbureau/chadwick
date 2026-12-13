@@ -877,14 +877,20 @@ static void cw_gameiter_process_subs(CWGameIterator *gameiter)
 
 static void cw_gameiter_process_comments(CWGameIterator *gameiter)
 {
-  char *token;
   CWComment *comment = gameiter->event->first_comment;
+  char *date;
+  size_t length;
 
   while (comment != NULL) {
     if (strstr(comment->text, "suspended,") == comment->text) {
-      strtok(comment->text, ",");
-      token = strtok(NULL, ",");
-      CW_STRLCPY(gameiter->state->date, token);
+      date = comment->text + strlen("suspended,");
+      date += strspn(date, ",");
+      length = strcspn(date, ",");
+      if (length > sizeof(gameiter->state->date) - 1) {
+        length = sizeof(gameiter->state->date) - 1;
+      }
+      memcpy(gameiter->state->date, date, length);
+      gameiter->state->date[length] = '\0';
     }
     comment = comment->next;
   }
