@@ -7,7 +7,7 @@ Chadwick is a suite of command-line tools for extracting statistics and
 play-by-play data from Retrosheet's DiamondWare-format event and boxscore
 files (https://www.retrosheet.org).
 
-The latest release of Chadwick is 0.11.0.
+The latest release of Chadwick is 0.12.0.
 
 Author and License
 ==================

@@ -1,4 +1,4 @@
-# [0.12.0] - unreleased
+# [0.12.0] - 2026-12-13
 
 ## Added
 - DiamondWare now allows caught stealing to be written as a modifier on a runner's advance, as in
