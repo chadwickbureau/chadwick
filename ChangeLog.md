@@ -42,6 +42,7 @@
   or some other game action must occur - is now implemented consistently.
 - A game started at a position is credited to the players in the field on defense when the first
   action takes place.
+- Standardise on definition of inherited runners and inherited runners scored as used by StatsAPI.
 
 # [0.11.0] - 2026-09-10
 
