@@ -74,9 +74,13 @@ typedef struct cw_box_pitching_struct {
   int gdp, sh, sf, xi, pk;
   int w, l, sv;
 
-  /* inherited runners/inherited runners scored
-   * inherited runner is counted as scoring even if pitcher was relieved
-   * before the runner scored
+  /* Inherited runners/inherited runners scored
+   * We follow MLBAM's conventions:
+   *   - An inherited runner is a runner on base when the pitcher enters
+   *     (including a batter charged to a previous pitcher after walking with
+   *     an inherited count)
+   *   - An inherited runner scored is any run charged to another pitcher
+   *     that scores while this pitcher is pitching.
    */
   int inr, inrs;
 

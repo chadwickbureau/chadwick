@@ -419,22 +419,16 @@ static void cw_box_add_substitute(CWBoxscore *boxscore, CWGameIterator *gameiter
       }
 
       CWBoxPitcher *pitcher = cw_box_pitcher_create(sub->player_id, sub->name);
+      int base;
       pitcher->player = boxscore->slots[sub->slot][sub->team];
       boxscore->pitchers[sub->team]->next = pitcher;
       pitcher->prev = boxscore->pitchers[sub->team];
       boxscore->pitchers[sub->team] = pitcher;
-    }
 
-    if (sub->pos == 1) {
-      int base;
-      CWBoxPitching *pitcher = boxscore->pitchers[sub->team]->pitching;
-
+      /* Only a new pitcher inherits the runners on base. */
       for (base = 1; base <= 3; base++) {
         if (cw_gamestate_base_occupied(gameiter->state, base)) {
-          pitcher->inr++;
-          if (cw_gameiter_runner_fate(gameiter, base) >= 4) {
-            pitcher->inrs++;
-          }
+          pitcher->pitching->inr++;
         }
       }
     }
@@ -714,6 +708,12 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     player->batting->pa++;
     res_pitcher->pitching->bf++;
   }
+  if (res_pitcher != pitcher && event_data->advance[0] >= 1) {
+    /* The current batter becomes an inherited runner if his walk is
+     * charged to a previous pitcher due to an inherited count
+     */
+    pitcher->pitching->inr++;
+  }
   res_pitcher->pitching->outs += cw_event_outs_on_play(event_data);
 
   if (cw_event_is_official_ab(event_data)) {
@@ -934,8 +934,14 @@ static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
     }
 
     if (gameiter->event_data->advance[base] >= 4) {
+      CWBoxPitcher *current = boxscore->pitchers[1 - gameiter->state->batting_team];
       player->batting->r++;
       pitcher->pitching->r++;
+      /* A run charged to another pitcher is an inherited runner scored
+       * for the pitcher in the game. */
+      if (current != NULL && strcmp(current->player_id, pitcher->player_id) != 0) {
+        current->pitching->inrs++;
+      }
       if ((gameiter->event_data->advance[base] == 4) ||
           (gameiter->event_data->advance[base] == 6)) {
         pitcher->pitching->er++;
