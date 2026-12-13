@@ -30,6 +30,7 @@
 
 #include "cwlib/chadwick.h"
 #include "xmlwrite.h"
+#include "output.h"
 
 /*************************************************************************
  * Global variables for command-line options
@@ -160,7 +161,7 @@ int (*cwtools_parse_command_line)(int, char *argv[]) = cwbox_parse_command_line;
 /*
  * Output the header for the boxscore (teams, date)
  */
-void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
+void cwbox_print_header(CWOutput *output, CWGame *game, CWRoster *visitors, CWRoster *home)
 {
   int g_month, g_day, g_year;
   int number = cw_game_info_number(game);
@@ -168,25 +169,25 @@ void cwbox_print_header(CWGame *game, CWRoster *visitors, CWRoster *home)
 
   sscanf(cw_game_info_lookup(game, "date"), "%d/%d/%d", &g_year, &g_month, &g_day);
   if (number == 0) {
-    printf("     Game of %d/%d/%d -- %s at %s", g_month, g_day, g_year,
-           (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
+    cw_output_printf(output, "     Game of %d/%d/%d -- %s at %s", g_month, g_day, g_year,
+                     (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
   }
   else {
-    printf("     Game of %d/%d/%d, game %d -- %s at %s", g_month, g_day, g_year, number,
-           (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
+    cw_output_printf(output, "     Game of %d/%d/%d, game %d -- %s at %s", g_month, g_day, g_year,
+                     number, (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
   }
 
   daynight = cw_game_info_day_night(game);
   if (daynight.status == CW_INFO_VALID) {
-    printf((daynight.value == 1) ? " (D)\n" : " (N)\n");
+    cw_output_printf(output, (daynight.value == 1) ? " (D)\n" : " (N)\n");
   }
   else {
-    printf("\n");
+    cw_output_printf(output, "\n");
   }
 
-  printf("\n");
+  cw_output_printf(output, "\n");
 }
 
 char positions[][3] = {"", "p", "c", "1b", "2b", "3b", "ss", "lf", "cf", "rf", "dh", "ph", "pr"};
@@ -202,7 +203,7 @@ static const char *cwbox_position_name(int position)
 /*
  * Output one player's batting line
  */
-void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
+void cwbox_print_player(CWOutput *output, CWBoxPlayer *player, CWRoster *roster)
 {
   CWPlayer *bio = NULL;
   char name[256], posstr[256], outstr[256];
@@ -241,12 +242,12 @@ void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
   }
 
   if (player->batting->bi != -1) {
-    printf("%-20s %2d %2d %2d %2d", outstr, player->batting->ab, player->batting->r,
-           player->batting->h, player->batting->bi);
+    cw_output_printf(output, "%-20s %2d %2d %2d %2d", outstr, player->batting->ab,
+                     player->batting->r, player->batting->h, player->batting->bi);
   }
   else {
-    printf("%-20s %2d %2d %2d   ", outstr, player->batting->ab, player->batting->r,
-           player->batting->h);
+    cw_output_printf(output, "%-20s %2d %2d %2d   ", outstr, player->batting->ab,
+                     player->batting->r, player->batting->h);
   }
 }
 
@@ -255,7 +256,8 @@ void cwbox_print_player(CWBoxPlayer *player, CWRoster *roster)
  * The parameter 'note_count' keeps track of how many apparatus notes
  * have been emitted (for pitchers who do not record an out in an inning)
  */
-void cwbox_print_pitcher(CWGame *game, CWBoxPitcher *pitcher, CWRoster *roster, int *note_count)
+void cwbox_print_pitcher(CWOutput *output, CWGame *game, CWBoxPitcher *pitcher, CWRoster *roster,
+                         int *note_count)
 {
   char *markers[] = {"*", "+", "#"};
   CWPlayer *bio = NULL;
@@ -292,28 +294,28 @@ void cwbox_print_pitcher(CWGame *game, CWBoxPitcher *pitcher, CWRoster *roster, 
     *note_count += 1;
   }
 
-  printf("%-20s %2d.%1d %2d %2d", name, pitcher->pitching->outs / 3, pitcher->pitching->outs % 3,
-         pitcher->pitching->h, pitcher->pitching->r);
+  cw_output_printf(output, "%-20s %2d.%1d %2d %2d", name, pitcher->pitching->outs / 3,
+                   pitcher->pitching->outs % 3, pitcher->pitching->h, pitcher->pitching->r);
 
   if (pitcher->pitching->er != -1) {
-    printf(" %2d", pitcher->pitching->er);
+    cw_output_printf(output, " %2d", pitcher->pitching->er);
   }
   else {
-    printf("   ");
+    cw_output_printf(output, "   ");
   }
 
   if (pitcher->pitching->bb != -1) {
-    printf(" %2d", pitcher->pitching->bb);
+    cw_output_printf(output, " %2d", pitcher->pitching->bb);
   }
   else {
-    printf("   ");
+    cw_output_printf(output, "   ");
   }
 
   if (pitcher->pitching->so != -1) {
-    printf(" %2d\n", pitcher->pitching->so);
+    cw_output_printf(output, " %2d\n", pitcher->pitching->so);
   }
   else {
-    printf("   \n");
+    cw_output_printf(output, "   \n");
   }
 }
 
@@ -346,7 +348,7 @@ char *cwbox_game_find_name(CWGame *game, char *player_id)
  * Output the pitching apparatus (listing pitchers who do not record an
  * out in an inning).
  */
-void cwbox_print_pitcher_apparatus(CWBoxscore *boxscore)
+void cwbox_print_pitcher_apparatus(CWOutput *output, CWBoxscore *boxscore)
 {
   int i, t, count = 0;
   char *markers[] = {"*", "+", "#"};
@@ -355,23 +357,23 @@ void cwbox_print_pitcher_apparatus(CWBoxscore *boxscore)
     CWBoxPitcher *pitcher = cw_box_get_starting_pitcher(boxscore, t);
     while (pitcher != NULL) {
       if (pitcher->pitching->xbinn > 0 && pitcher->pitching->xb > 0) {
-        printf("  ");
+        cw_output_printf(output, "  ");
         for (i = 0; i <= count / 3; i++) {
-          printf("%s", markers[count % 3]);
+          cw_output_printf(output, "%s", markers[count % 3]);
         }
-        printf(" Pitched to %d batter%s in %d", pitcher->pitching->xb,
-               (pitcher->pitching->xb == 1) ? "" : "s", pitcher->pitching->xbinn);
+        cw_output_printf(output, " Pitched to %d batter%s in %d", pitcher->pitching->xb,
+                         (pitcher->pitching->xb == 1) ? "" : "s", pitcher->pitching->xbinn);
         if (pitcher->pitching->xbinn % 10 == 1 && pitcher->pitching->xbinn != 11) {
-          printf("st\n");
+          cw_output_printf(output, "st\n");
         }
         else if (pitcher->pitching->xbinn % 10 == 2 && pitcher->pitching->xbinn != 12) {
-          printf("nd\n");
+          cw_output_printf(output, "nd\n");
         }
         else if (pitcher->pitching->xbinn % 10 == 3 && pitcher->pitching->xbinn != 13) {
-          printf("rd\n");
+          cw_output_printf(output, "rd\n");
         }
         else {
-          printf("th\n");
+          cw_output_printf(output, "th\n");
         }
         count += 1;
       }
@@ -383,7 +385,8 @@ void cwbox_print_pitcher_apparatus(CWBoxscore *boxscore)
 /*
  * Output the linescore and total runs for both teams
  */
-void cwbox_print_linescore(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CWRoster *home)
+void cwbox_print_linescore(CWOutput *output, CWGame *game, CWBoxscore *boxscore,
+                           CWRoster *visitors, CWRoster *home)
 {
   int i, t;
 
@@ -391,10 +394,12 @@ void cwbox_print_linescore(CWGame *game, CWBoxscore *boxscore, CWRoster *visitor
     int runs = 0;
 
     if (t == 0) {
-      printf("%-17s", (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"));
+      cw_output_printf(output, "%-17s",
+                       (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"));
     }
     else {
-      printf("%-17s", (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
+      cw_output_printf(output, "%-17s",
+                       (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
     }
     for (i = 1; i < 50; i++) {
       if (boxscore->linescore[i][0] < 0 && boxscore->linescore[i][1] < 0) {
@@ -402,37 +407,37 @@ void cwbox_print_linescore(CWGame *game, CWBoxscore *boxscore, CWRoster *visitor
       }
 
       if (boxscore->linescore[i][t] >= 10) {
-        printf("(%d)", boxscore->linescore[i][t]);
+        cw_output_printf(output, "(%d)", boxscore->linescore[i][t]);
         runs += boxscore->linescore[i][t];
       }
       else if (boxscore->linescore[i][t] >= 0) {
-        printf("%d", boxscore->linescore[i][t]);
+        cw_output_printf(output, "%d", boxscore->linescore[i][t]);
         runs += boxscore->linescore[i][t];
       }
       else {
-        printf("x");
+        cw_output_printf(output, "x");
       }
 
       if (i % 3 == 0) {
-        printf(" ");
+        cw_output_printf(output, " ");
       }
     }
 
     if ((i - 1) % 3 != 0) {
-      printf(" ");
+      cw_output_printf(output, " ");
     }
 
-    printf("-- %2d\n", runs);
+    cw_output_printf(output, "-- %2d\n", runs);
   }
 
   if (boxscore->outs_at_end != 3) {
     if (!boxscore->walk_off) {
-      printf("  %d out%s when game ended.\n", boxscore->outs_at_end,
-             (boxscore->outs_at_end == 1) ? "" : "s");
+      cw_output_printf(output, "  %d out%s when game ended.\n", boxscore->outs_at_end,
+                       (boxscore->outs_at_end == 1) ? "" : "s");
     }
     else {
-      printf("  %d out%s when winning run was scored.\n", boxscore->outs_at_end,
-             (boxscore->outs_at_end == 1) ? "" : "s");
+      cw_output_printf(output, "  %d out%s when winning run was scored.\n", boxscore->outs_at_end,
+                       (boxscore->outs_at_end == 1) ? "" : "s");
     }
   }
 }
@@ -440,81 +445,87 @@ void cwbox_print_linescore(CWGame *game, CWBoxscore *boxscore, CWRoster *visitor
 /*
  * Output the count of double plays by team
  */
-void cwbox_print_double_play(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors,
-                             CWRoster *home)
+void cwbox_print_double_play(CWOutput *output, CWGame *game, CWBoxscore *boxscore,
+                             CWRoster *visitors, CWRoster *home)
 {
   if (boxscore->dp[0] == 0 && boxscore->dp[1] == 0) {
     return;
   }
 
-  printf("DP -- ");
+  cw_output_printf(output, "DP -- ");
   if (boxscore->dp[0] > 0 && boxscore->dp[1] == 0) {
-    printf("%s %d\n", (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           boxscore->dp[0]);
+    cw_output_printf(output, "%s %d\n",
+                     (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     boxscore->dp[0]);
   }
   else if (boxscore->dp[0] == 0 && boxscore->dp[1] > 0) {
-    printf("%s %d\n", (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
-           boxscore->dp[1]);
+    cw_output_printf(output, "%s %d\n",
+                     (home) ? home->city : cw_game_info_lookup(game, "hometeam"), boxscore->dp[1]);
   }
   else {
-    printf("%s %d, %s %d\n", (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           boxscore->dp[0], (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
-           boxscore->dp[1]);
+    cw_output_printf(output, "%s %d, %s %d\n",
+                     (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     boxscore->dp[0], (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
+                     boxscore->dp[1]);
   }
 }
 
 /*
  * Output the count of triple plays by team
  */
-void cwbox_print_triple_play(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors,
-                             CWRoster *home)
+void cwbox_print_triple_play(CWOutput *output, CWGame *game, CWBoxscore *boxscore,
+                             CWRoster *visitors, CWRoster *home)
 {
   if (boxscore->tp[0] == 0 && boxscore->tp[1] == 0) {
     return;
   }
 
-  printf("TP -- ");
+  cw_output_printf(output, "TP -- ");
   if (boxscore->tp[0] > 0 && boxscore->tp[1] == 0) {
-    printf("%s %d\n", (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           boxscore->tp[0]);
+    cw_output_printf(output, "%s %d\n",
+                     (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     boxscore->tp[0]);
   }
   else if (boxscore->tp[0] == 0 && boxscore->tp[1] > 0) {
-    printf("%s %d\n", (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
-           boxscore->tp[1]);
+    cw_output_printf(output, "%s %d\n",
+                     (home) ? home->city : cw_game_info_lookup(game, "hometeam"), boxscore->tp[1]);
   }
   else {
-    printf("%s %d, %s %d\n", (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-           boxscore->tp[0], (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
-           boxscore->tp[1]);
+    cw_output_printf(output, "%s %d, %s %d\n",
+                     (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                     boxscore->tp[0], (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
+                     boxscore->tp[1]);
   }
 }
 
 /*
  * Output the number of runners left on base
  */
-void cwbox_print_lob(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CWRoster *home)
+void cwbox_print_lob(CWOutput *output, CWGame *game, CWBoxscore *boxscore, CWRoster *visitors,
+                     CWRoster *home)
 {
   if (boxscore->lob[0] == 0 && boxscore->lob[1] == 0) {
     return;
   }
 
-  printf("LOB -- %s %d, %s %d\n",
-         (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"), boxscore->lob[0],
-         (home) ? home->city : cw_game_info_lookup(game, "hometeam"), boxscore->lob[1]);
+  cw_output_printf(output, "LOB -- %s %d, %s %d\n",
+                   (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                   boxscore->lob[0], (home) ? home->city : cw_game_info_lookup(game, "hometeam"),
+                   boxscore->lob[1]);
 }
 
 /*
  * Generic output for list of events (2B, 3B, WP, etc.)
  */
-void cwbox_print_player_apparatus(CWGame *game, CWBoxEvent *list, int index, char *label,
-                                  CWRoster *visitors, CWRoster *home)
+void cwbox_print_player_apparatus(CWOutput *output, CWGame *game, CWBoxEvent *list, int index,
+                                  char *label, CWRoster *visitors, CWRoster *home)
 {
   CWBoxEvent *event = list;
   int comma = 0;
   if (list == NULL) {
     return;
   }
-  printf("%s -- ", label);
+  cw_output_printf(output, "%s -- ", label);
   while (event != NULL) {
     CWBoxEvent *search_event = event;
     CWPlayer *bio = NULL;
@@ -541,33 +552,33 @@ void cwbox_print_player_apparatus(CWGame *game, CWBoxEvent *list, int index, cha
       name = cwbox_game_find_name(game, event->players[index]);
     }
     if (comma) {
-      printf(", ");
+      cw_output_printf(output, ", ");
     }
     if (count == 1) {
       if (bio) {
-        printf("%s %c", bio->last_name, bio->first_name[0]);
+        cw_output_printf(output, "%s %c", bio->last_name, bio->first_name[0]);
       }
       else if (name) {
-        printf("%s", name);
+        cw_output_printf(output, "%s", name);
       }
       else {
-        printf("%s", event->players[index]);
+        cw_output_printf(output, "%s", event->players[index]);
       }
     }
     else {
       if (bio) {
-        printf("%s %c %d", bio->last_name, bio->first_name[0], count);
+        cw_output_printf(output, "%s %c %d", bio->last_name, bio->first_name[0], count);
       }
       else if (name) {
-        printf("%s %d", name, count);
+        cw_output_printf(output, "%s %d", name, count);
       }
       else {
-        printf("%s %d", event->players[index], count);
+        cw_output_printf(output, "%s %d", event->players[index], count);
       }
     }
     comma = 1;
   }
-  printf("\n");
+  cw_output_printf(output, "\n");
   event = list;
   while (event != NULL) {
     event->mark = 0;
@@ -578,14 +589,15 @@ void cwbox_print_player_apparatus(CWGame *game, CWBoxEvent *list, int index, cha
 /*
  * Output HBP apparatus
  */
-void cwbox_print_hbp_apparatus(CWGame *game, CWBoxEvent *list, CWRoster *visitors, CWRoster *home)
+void cwbox_print_hbp_apparatus(CWOutput *output, CWGame *game, CWBoxEvent *list,
+                               CWRoster *visitors, CWRoster *home)
 {
   CWBoxEvent *event = list;
   int comma = 0;
   if (list == NULL) {
     return;
   }
-  printf("HBP -- ");
+  cw_output_printf(output, "HBP -- ");
   while (event != NULL) {
     CWBoxEvent *search_event = event;
     CWPlayer *batter = NULL, *pitcher = NULL;
@@ -624,52 +636,52 @@ void cwbox_print_hbp_apparatus(CWGame *game, CWBoxEvent *list, CWRoster *visitor
     }
 
     if (comma) {
-      printf(", ");
+      cw_output_printf(output, ", ");
     }
     if (count == 1) {
       if (pitcher) {
-        printf("by %s %c ", pitcher->last_name, pitcher->first_name[0]);
+        cw_output_printf(output, "by %s %c ", pitcher->last_name, pitcher->first_name[0]);
       }
       else if (pitcher_name) {
-        printf("by %s ", pitcher_name);
+        cw_output_printf(output, "by %s ", pitcher_name);
       }
       else {
-        printf("by %s ", event->players[1]);
+        cw_output_printf(output, "by %s ", event->players[1]);
       }
       if (batter) {
-        printf("(%s %c)", batter->last_name, batter->first_name[0]);
+        cw_output_printf(output, "(%s %c)", batter->last_name, batter->first_name[0]);
       }
       else if (batter_name) {
-        printf("(%s)", batter_name);
+        cw_output_printf(output, "(%s)", batter_name);
       }
       else {
-        printf("(%s)", event->players[0]);
+        cw_output_printf(output, "(%s)", event->players[0]);
       }
     }
     else {
       if (pitcher) {
-        printf("by %s %c ", pitcher->last_name, pitcher->first_name[0]);
+        cw_output_printf(output, "by %s %c ", pitcher->last_name, pitcher->first_name[0]);
       }
       else if (pitcher_name) {
-        printf("by %s ", pitcher_name);
+        cw_output_printf(output, "by %s ", pitcher_name);
       }
       else {
-        printf("by %s ", event->players[1]);
+        cw_output_printf(output, "by %s ", event->players[1]);
       }
       if (batter) {
-        printf("(%s %c)", batter->last_name, batter->first_name[0]);
+        cw_output_printf(output, "(%s %c)", batter->last_name, batter->first_name[0]);
       }
       else if (batter_name) {
-        printf("(%s)", batter_name);
+        cw_output_printf(output, "(%s)", batter_name);
       }
       else {
-        printf("(%s)", event->players[0]);
+        cw_output_printf(output, "(%s)", event->players[0]);
       }
-      printf(" %d", count);
+      cw_output_printf(output, " %d", count);
     }
     comma = 1;
   }
-  printf("\n");
+  cw_output_printf(output, "\n");
   event = list;
   while (event != NULL) {
     event->mark = 0;
@@ -680,24 +692,24 @@ void cwbox_print_hbp_apparatus(CWGame *game, CWBoxEvent *list, CWRoster *visitor
 /*
  * Output the time of game
  */
-void cwbox_print_timeofgame(CWGame *game)
+void cwbox_print_timeofgame(CWOutput *output, CWGame *game)
 {
   CWInfoValue timeofgame = cw_game_info_time_of_game(game);
 
   if (timeofgame.status == CW_INFO_VALID && timeofgame.value > 0) {
-    printf("T -- %d:%02d\n", timeofgame.value / 60, timeofgame.value % 60);
+    cw_output_printf(output, "T -- %d:%02d\n", timeofgame.value / 60, timeofgame.value % 60);
   }
 }
 
 /*
  * Output the attendance
  */
-void cwbox_print_attendance(CWGame *game)
+void cwbox_print_attendance(CWOutput *output, CWGame *game)
 {
   CWInfoValue attendance = cw_game_info_attendance(game);
 
   if (attendance.status == CW_INFO_VALID) {
-    printf("A -- %d\n", attendance.value);
+    cw_output_printf(output, "A -- %d\n", attendance.value);
   }
 }
 
@@ -705,31 +717,33 @@ void cwbox_print_attendance(CWGame *game)
  * Output the apparatus (the list of events and other miscellaneous
  * game information).
  */
-void cwbox_print_apparatus(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CWRoster *home)
+void cwbox_print_apparatus(CWOutput *output, CWGame *game, CWBoxscore *boxscore,
+                           CWRoster *visitors, CWRoster *home)
 {
-  cwbox_print_player_apparatus(game, boxscore->err_list, 0, "E", visitors, home);
-  cwbox_print_double_play(game, boxscore, visitors, home);
-  cwbox_print_triple_play(game, boxscore, visitors, home);
-  cwbox_print_lob(game, boxscore, visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->b2_list, 0, "2B", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->b3_list, 0, "3B", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->hr_list, 0, "HR", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->sb_list, 0, "SB", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->cs_list, 0, "CS", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->sh_list, 0, "SH", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->sf_list, 0, "SF", visitors, home);
-  cwbox_print_hbp_apparatus(game, boxscore->hp_list, visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->wp_list, 0, "WP", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->bk_list, 0, "Balk", visitors, home);
-  cwbox_print_player_apparatus(game, boxscore->pb_list, 1, "PB", visitors, home);
-  cwbox_print_timeofgame(game);
-  cwbox_print_attendance(game);
+  cwbox_print_player_apparatus(output, game, boxscore->err_list, 0, "E", visitors, home);
+  cwbox_print_double_play(output, game, boxscore, visitors, home);
+  cwbox_print_triple_play(output, game, boxscore, visitors, home);
+  cwbox_print_lob(output, game, boxscore, visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->b2_list, 0, "2B", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->b3_list, 0, "3B", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->hr_list, 0, "HR", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->sb_list, 0, "SB", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->cs_list, 0, "CS", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->sh_list, 0, "SH", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->sf_list, 0, "SF", visitors, home);
+  cwbox_print_hbp_apparatus(output, game, boxscore->hp_list, visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->wp_list, 0, "WP", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->bk_list, 0, "Balk", visitors, home);
+  cwbox_print_player_apparatus(output, game, boxscore->pb_list, 1, "PB", visitors, home);
+  cwbox_print_timeofgame(output, game);
+  cwbox_print_attendance(output, game);
 }
 
 /*
  * Output the boxscore in plaintext
  */
-void cwbox_print_text(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CWRoster *home)
+void cwbox_print_text(CWOutput *output, CWGame *game, CWBoxscore *boxscore, CWRoster *visitors,
+                      CWRoster *home)
 {
   int t, note_count = 0;
   int slots[2] = {1, 1};
@@ -739,16 +753,16 @@ void cwbox_print_text(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CW
   players[0] = cw_box_get_starter(boxscore, 0, 1);
   players[1] = cw_box_get_starter(boxscore, 1, 1);
 
-  cwbox_print_header(game, visitors, home);
+  cwbox_print_header(output, game, visitors, home);
 
-  printf("  %-18s AB  R  H RBI    %-18s AB  R  H RBI\n",
-         (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
-         (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
+  cw_output_printf(output, "  %-18s AB  R  H RBI    %-18s AB  R  H RBI\n",
+                   (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"),
+                   (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
 
   while (slots[0] <= 9 || slots[1] <= 9) {
     for (t = 0; t <= 1; t++) {
       if (slots[t] <= 9) {
-        cwbox_print_player(players[t], (t == 0) ? visitors : home);
+        cwbox_print_player(output, players[t], (t == 0) ? visitors : home);
         ab[t] += players[t]->batting->ab;
         r[t] += players[t]->batting->r;
         h[t] += players[t]->batting->h;
@@ -773,60 +787,61 @@ void cwbox_print_text(CWGame *game, CWBoxscore *boxscore, CWRoster *visitors, CW
         }
       }
       else {
-        printf("%-32s", "");
+        cw_output_printf(output, "%-32s", "");
       }
 
-      printf("   ");
+      cw_output_printf(output, "   ");
     }
-    printf("\n");
+    cw_output_printf(output, "\n");
   }
 
-  printf("%-20s -- -- -- -- %-22s -- -- -- --\n", "", "");
+  cw_output_printf(output, "%-20s -- -- -- -- %-22s -- -- -- --\n", "", "");
 
   if (bi[0] == -1 || bi[1] == -1) {
-    printf("%-20s %2d %2d %2d    %-22s %2d %2d %2d   \n", "", ab[0], r[0], h[0], "", ab[1], r[1],
-           h[1]);
+    cw_output_printf(output, "%-20s %2d %2d %2d    %-22s %2d %2d %2d   \n", "", ab[0], r[0], h[0],
+                     "", ab[1], r[1], h[1]);
   }
   else {
-    printf("%-20s %2d %2d %2d %2d %-22s %2d %2d %2d %2d\n", "", ab[0], r[0], h[0], bi[0], "",
-           ab[1], r[1], h[1], bi[1]);
+    cw_output_printf(output, "%-20s %2d %2d %2d %2d %-22s %2d %2d %2d %2d\n", "", ab[0], r[0],
+                     h[0], bi[0], "", ab[1], r[1], h[1], bi[1]);
   }
-  printf("\n");
+  cw_output_printf(output, "\n");
 
-  cwbox_print_linescore(game, boxscore, visitors, home);
+  cwbox_print_linescore(output, game, boxscore, visitors, home);
 
-  printf("\n");
+  cw_output_printf(output, "\n");
 
   for (t = 0; t <= 1; t++) {
     CWBoxPitcher *pitcher = cw_box_get_starting_pitcher(boxscore, t);
     if (t == 0) {
-      printf("  %-18s   IP  H  R ER BB SO\n",
-             (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"));
+      cw_output_printf(output, "  %-18s   IP  H  R ER BB SO\n",
+                       (visitors) ? visitors->city : cw_game_info_lookup(game, "visteam"));
     }
     else {
-      printf("  %-18s   IP  H  R ER BB SO\n",
-             (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
+      cw_output_printf(output, "  %-18s   IP  H  R ER BB SO\n",
+                       (home) ? home->city : cw_game_info_lookup(game, "hometeam"));
     }
     while (pitcher != NULL) {
-      cwbox_print_pitcher(game, pitcher, (t == 0) ? visitors : home, &note_count);
+      cwbox_print_pitcher(output, game, pitcher, (t == 0) ? visitors : home, &note_count);
       pitcher = pitcher->next;
     }
     if (t == 0) {
-      printf("\n");
+      cw_output_printf(output, "\n");
     }
   }
-  cwbox_print_pitcher_apparatus(boxscore);
-  printf("\n");
+  cwbox_print_pitcher_apparatus(output, boxscore);
+  cw_output_printf(output, "\n");
 
-  cwbox_print_apparatus(game, boxscore, visitors, home);
+  cwbox_print_apparatus(output, game, boxscore, visitors, home);
 
-  printf("\f");
+  cw_output_printf(output, "\f");
 }
 
-extern void cwbox_print_xml(CWGame *, CWBoxscore *, CWRoster *, CWRoster *);
-extern void cwbox_print_sportsml(XMLDoc *doc, CWGame *, CWBoxscore *, CWRoster *, CWRoster *);
+extern void cwbox_print_xml(CWOutput *, CWGame *, CWBoxscore *, CWRoster *, CWRoster *);
+extern void cwbox_print_sportsml(CWOutput *, XMLDoc *, CWGame *, CWBoxscore *, CWRoster *,
+                                 CWRoster *);
 
-void cwbox_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
+void cwbox_process_game(CWOutput *output, CWGame *game, CWRoster *visitors, CWRoster *home)
 {
   CWBoxscore *boxscore;
 
@@ -850,35 +865,35 @@ void cwbox_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   }
 
   if (use_xml) {
-    cwbox_print_xml(game, boxscore, visitors, home);
+    cwbox_print_xml(output, game, boxscore, visitors, home);
   }
   else if (use_sportsml) {
-    cwbox_print_sportsml(doc, game, boxscore, visitors, home);
+    cwbox_print_sportsml(output, doc, game, boxscore, visitors, home);
   }
   else {
-    cwbox_print_text(game, boxscore, visitors, home);
+    cwbox_print_text(output, game, boxscore, visitors, home);
   }
 
   cw_box_cleanup(boxscore);
   free(boxscore);
 }
 
-void (*cwtools_process_game)(CWGame *, CWRoster *, CWRoster *) = cwbox_process_game;
+void (*cwtools_process_game)(CWOutput *, CWGame *, CWRoster *, CWRoster *) = cwbox_process_game;
 
-void cwbox_initialize(void)
+void cwbox_initialize(CWOutput *output)
 {
   if (use_sportsml) {
-    doc = xml_document_create(stdout, "sports-content-set");
+    doc = xml_document_create(output, "sports-content-set");
   }
 }
 
-void (*cwtools_initialize)(void) = cwbox_initialize;
+void (*cwtools_initialize)(CWOutput *) = cwbox_initialize;
 
-void cwbox_cleanup(void)
+void cwbox_cleanup(CWOutput *output)
 {
   if (use_sportsml) {
     xml_document_cleanup(doc);
   }
 }
 
-void (*cwtools_cleanup)(void) = cwbox_cleanup;
+void (*cwtools_cleanup)(CWOutput *) = cwbox_cleanup;

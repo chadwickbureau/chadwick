@@ -30,6 +30,7 @@
 
 #include "cwlib/chadwick.h"
 #include "xmlwrite.h"
+#include "output.h"
 
 /*
  * Creates a <player-metadata> element as a child of 'parent'
@@ -1528,13 +1529,13 @@ static void cwbox_sports_metadata(XMLNode *parent, CWGame *game, CWRoster *visit
 /*
  * Outputs the boxscore in SportsML format
  */
-void cwbox_print_sportsml(XMLDoc *doc, CWGame *game, CWBoxscore *boxscore, CWRoster *visitors,
-                          CWRoster *home)
+void cwbox_print_sportsml(CWOutput *output, XMLDoc *doc, CWGame *game, CWBoxscore *boxscore,
+                          CWRoster *visitors, CWRoster *home)
 {
   XMLNode *node;
 
   if (!doc) {
-    doc = xml_document_create(stdout, "sports-content");
+    doc = xml_document_create(output, "sports-content");
     node = doc->root;
   }
   else {

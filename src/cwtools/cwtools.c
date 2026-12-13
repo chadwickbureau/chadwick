@@ -36,6 +36,7 @@
 #endif /* HAVE_DIR_H/MSDOS */
 
 #include "cwlib/chadwick.h"
+#include "output.h"
 
 /*************************************************************************
  * Global variables provided by individual programs
@@ -63,13 +64,13 @@ extern void (*cwtools_print_help)(void);
 extern int (*cwtools_parse_command_line)(int, char *argv[]);
 
 /* Hook to function to process game */
-extern void (*cwtools_process_game)(CWGame *, CWRoster *, CWRoster *);
+extern void (*cwtools_process_game)(CWOutput *, CWGame *, CWRoster *, CWRoster *);
 
 /* Hook to function to initialize data */
-extern void (*cwtools_initialize)(void);
+extern void (*cwtools_initialize)(CWOutput *);
 
 /* Hook to function to clean up data */
-extern void (*cwtools_cleanup)(void);
+extern void (*cwtools_cleanup)(CWOutput *);
 
 /* Year for TEAMyyyy access */
 char year[5] = "";
@@ -204,19 +205,25 @@ int cwtools_select_game(CWGame *game)
           cwtools_game_in_range(game, first_date, last_date));
 }
 
-void cwtools_iterate_games(CWScorebook *scorebook, CWLeague *league)
+void cwtools_iterate_games(CWOutput *output, CWScorebook *scorebook, CWLeague *league)
 {
   CWScorebookIterator *iterator = cw_scorebook_iterate(scorebook, cwtools_select_game);
   CWGame *game;
 
   while ((game = cw_scorebook_iterator_next(iterator)) != NULL) {
-    (*cwtools_process_game)(game,
+    /* Write what came before the game, so that what is collected next is
+     * the game's own output */
+    cw_output_write(output, stdout);
+    cw_output_clear(output);
+    (*cwtools_process_game)(output, game,
                             cw_league_roster_find(league, cw_game_info_lookup(game, "visteam")),
                             cw_league_roster_find(league, cw_game_info_lookup(game, "hometeam")));
+    cw_output_write(output, stdout);
+    cw_output_clear(output);
   }
 }
 
-void cwtools_process_scorebook(CWLeague *league, char *filename)
+void cwtools_process_scorebook(CWOutput *output, CWLeague *league, char *filename)
 {
   CWScorebook *scorebook = cw_scorebook_create();
   FILE *file = fopen(filename, "r");
@@ -229,39 +236,39 @@ void cwtools_process_scorebook(CWLeague *league, char *filename)
     fprintf(stderr, "Warning: could not open file '%s'\n", filename);
   }
   else {
-    cwtools_iterate_games(scorebook, league);
+    cwtools_iterate_games(output, scorebook, league);
   }
   cw_scorebook_cleanup(scorebook);
   free(scorebook);
 }
 
 #if HAVE_DIR_H
-void cwtools_process_filespec(CWLeague *league, char *filespec)
+void cwtools_process_filespec(CWOutput *output, CWLeague *league, char *filespec)
 {
   intptr_t handle;
   struct _finddata_t state;
   if ((handle = _findfirst(filespec, &state)) != -1) {
     do {
-      cwtools_process_scorebook(league, state.name);
+      cwtools_process_scorebook(output, league, state.name);
     } while (!_findnext(handle, &state));
     _findclose(handle);
   }
 }
 #elif defined(MSDOS)
-void cwtools_process_filespec(CWLeague *league, char *filespec)
+void cwtools_process_filespec(CWOutput *output, CWLeague *league, char *filespec)
 {
   struct ffblk state;
   int done = findfirst(filespec, &state, 0);
 
   while (!done) {
-    cwtools_process_scorebook(league, state.ff_name);
+    cwtools_process_scorebook(output, league, state.ff_name);
     done = findnext(&state);
   }
 }
 #else  /* not HAVE_DIR_H/MSDOS */
-void cwtools_process_filespec(CWLeague *league, char *filespec)
+void cwtools_process_filespec(CWOutput *output, CWLeague *league, char *filespec)
 {
-  cwtools_process_scorebook(league, filespec);
+  cwtools_process_scorebook(output, league, filespec);
 }
 #endif /* HAVE_DIR_H/MSDOS */
 
@@ -397,17 +404,20 @@ int main(int argc, char *argv[])
 {
   int i;
   CWLeague *league = cw_league_create();
+  CWOutput *output = cw_output_create();
 
   i = cwtools_parse_command_line(argc, argv);
   if (!quiet) {
     (*cwtools_print_welcome_message)(argv[0]);
   }
   cwtools_read_rosters(league);
-  cwtools_initialize();
+  cwtools_initialize(output);
   for (; i < argc; i++) {
-    cwtools_process_filespec(league, argv[i]);
+    cwtools_process_filespec(output, league, argv[i]);
   }
-  cwtools_cleanup();
+  cwtools_cleanup(output);
+  cw_output_write(output, stdout);
+  cw_output_cleanup(output);
   cw_league_cleanup(league);
   free(league);
 

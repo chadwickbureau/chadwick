@@ -28,11 +28,12 @@
 #include <stdarg.h>
 
 #include "xmlwrite.h"
+#include "output.h"
 
-XMLDoc *xml_document_create(FILE *f, char *root)
+XMLDoc *xml_document_create(CWOutput *output, char *root)
 {
   XMLDoc *doc = (XMLDoc *) malloc(sizeof(XMLDoc));
-  doc->f = f;
+  doc->output = output;
   doc->root = (XMLNode *) malloc(sizeof(XMLNode));
   doc->root->depth = 0;
   doc->root->open = 1;
@@ -40,11 +41,11 @@ XMLDoc *xml_document_create(FILE *f, char *root)
   doc->root->name = root;
   doc->root->indent = (char *) malloc(1);
   doc->root->indent[0] = '\0';
-  doc->root->f = f;
+  doc->root->output = output;
   doc->root->next = NULL;
 
-  fprintf(f, "<?xml version=\"1.0\"?>\n");
-  fprintf(f, "<%s", root);
+  cw_output_printf(output, "<?xml version=\"1.0\"?>\n");
+  cw_output_printf(output, "<%s", root);
 
   return doc;
 }
@@ -82,7 +83,7 @@ XMLNode *xml_node_open(XMLNode *parent, char *name)
     parent->next = (XMLNode *) malloc(sizeof(XMLNode));
     parent->next->depth = parent->depth + 1;
     parent->next->has_children = 0;
-    parent->next->f = parent->f;
+    parent->next->output = parent->output;
     parent->next->next = NULL;
     size_t indent_width = 2U * (size_t) parent->next->depth;
     parent->next->indent = (char *) malloc(indent_width + 1);
@@ -94,13 +95,13 @@ XMLNode *xml_node_open(XMLNode *parent, char *name)
 
   if (!parent->has_children) {
     /* We still need to close the opening tag */
-    fprintf(parent->f, ">\n");
+    cw_output_printf(parent->output, ">\n");
     parent->has_children = 1;
   }
 
   parent->next->name = name;
   parent->next->open = 1;
-  fprintf(parent->next->f, "%s<%s", parent->next->indent, name);
+  cw_output_printf(parent->next->output, "%s<%s", parent->next->indent, name);
   return parent->next;
 }
 
@@ -115,10 +116,10 @@ void xml_node_close(XMLNode *node)
   }
 
   if (node->has_children) {
-    fprintf(node->f, "%s</%s>\n", node->indent, node->name);
+    cw_output_printf(node->output, "%s</%s>\n", node->indent, node->name);
   }
   else {
-    fprintf(node->f, "/>\n");
+    cw_output_printf(node->output, "/>\n");
   }
 
   node->has_children = 0;
@@ -133,10 +134,10 @@ void xml_node_cdata(XMLNode *node, char *data)
 
   if (!node->has_children) {
     /* We still need to close the opening tag */
-    fprintf(node->f, ">\n");
+    cw_output_printf(node->output, ">\n");
     node->has_children = 1;
   }
-  fprintf(node->f, "%s  %s\n", node->indent, data);
+  cw_output_printf(node->output, "%s  %s\n", node->indent, data);
 }
 
 void xml_node_attribute(XMLNode *node, char *attr, char *value)
@@ -144,7 +145,7 @@ void xml_node_attribute(XMLNode *node, char *attr, char *value)
   if (!node->open) {
     return;
   }
-  fprintf(node->f, " %s=\"%s\"", attr, value);
+  cw_output_printf(node->output, " %s=\"%s\"", attr, value);
 }
 
 void xml_node_attribute_int(XMLNode *node, char *attr, int value)
@@ -152,7 +153,7 @@ void xml_node_attribute_int(XMLNode *node, char *attr, int value)
   if (!node->open) {
     return;
   }
-  fprintf(node->f, " %s=\"%d\"", attr, value);
+  cw_output_printf(node->output, " %s=\"%d\"", attr, value);
 }
 
 void xml_node_attribute_posint(XMLNode *node, char *attr, int value)
@@ -160,7 +161,7 @@ void xml_node_attribute_posint(XMLNode *node, char *attr, int value)
   if (!node->open || value < 0) {
     return;
   }
-  fprintf(node->f, " %s=\"%d\"", attr, value);
+  cw_output_printf(node->output, " %s=\"%d\"", attr, value);
 }
 
 void xml_node_attribute_fmt(XMLNode *node, char *attr, char *format, ...)
@@ -171,5 +172,5 @@ void xml_node_attribute_fmt(XMLNode *node, char *attr, char *format, ...)
   va_start(argp, format);
   vsnprintf(value, sizeof(value), format, argp);
   va_end(argp);
-  fprintf(node->f, " %s=\"%s\"", attr, value);
+  cw_output_printf(node->output, " %s=\"%s\"", attr, value);
 }

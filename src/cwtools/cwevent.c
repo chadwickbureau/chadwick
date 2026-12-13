@@ -30,7 +30,8 @@
 #include <ctype.h>
 
 #include "cwlib/chadwick.h"
-#include "buffer.h"
+#include "recwriter.h"
+#include "output.h"
 
 /*************************************************************************
  * Global variables for command-line options
@@ -56,10 +57,6 @@ int max_ext_field = 66;
 char program_name[20] = "cwevent";
 
 int print_header = 0;
-
-/*************************************************************************
- * Writing to buffer abstraction
- *************************************************************************/
 
 /*************************************************************************
  * Utility functions (in some cases, candidates for refactor to cwlib)
@@ -91,7 +88,7 @@ int cwevent_future_runs(CWGameIterator *orig_gameiter)
 /*
  * typedef to declare the pointer-to-function type
  */
-typedef int (*field_func)(CWBuffer *, CWGameIterator *, CWRoster *, CWRoster *);
+typedef int (*field_func)(CWRecordWriter *, CWGameIterator *, CWRoster *, CWRoster *);
 
 /*
  * convenient structure to hold all information relating to a field
@@ -107,36 +104,37 @@ typedef struct field_struct {
  */
 
 #define DECLARE_FIELDFUNC(funcname)                                                               \
-  int funcname(CWBuffer *buffer, CWGameIterator *gameiter, CWRoster *visitors, CWRoster *home)
+  int funcname(CWRecordWriter *writer, CWGameIterator *gameiter, CWRoster *visitors,              \
+               CWRoster *home)
 
 /* Field 0 */
 DECLARE_FIELDFUNC(cwevent_game_id)
 {
-  return cw_buffer_emit_string(buffer, gameiter->game->game_id, 12);
+  return cw_recwriter_emit_string(writer, gameiter->game->game_id, 12);
 }
 
 /* Field 1 */
 DECLARE_FIELDFUNC(cwevent_visiting_team)
 {
-  return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
+  return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
 }
 
 /* Field 2 */
 DECLARE_FIELDFUNC(cwevent_inning)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event->inning, 4);
+  return cw_recwriter_emit_int(writer, gameiter->event->inning, 4);
 }
 
 /* Field 3 */
 DECLARE_FIELDFUNC(cwevent_batting_team)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event->batting_team, 1);
+  return cw_recwriter_emit_int(writer, gameiter->event->batting_team, 1);
 }
 
 /* Field 4 */
 DECLARE_FIELDFUNC(cwevent_outs)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->outs, 1);
+  return cw_recwriter_emit_int(writer, gameiter->state->outs, 1);
 }
 
 /* Field 5 */
@@ -144,10 +142,10 @@ DECLARE_FIELDFUNC(cwevent_balls)
 {
   if (strlen(gameiter->event->count) >= 2 && gameiter->event->count[0] != '?' &&
       gameiter->event->count[1] != '?') {
-    return cw_buffer_emit_char_unquoted(buffer, gameiter->event->count[0]);
+    return cw_recwriter_emit_char_unquoted(writer, gameiter->event->count[0]);
   }
   else {
-    return cw_buffer_emit_char_unquoted(buffer, '0');
+    return cw_recwriter_emit_char_unquoted(writer, '0');
   }
 }
 
@@ -156,10 +154,10 @@ DECLARE_FIELDFUNC(cwevent_strikes)
 {
   if (strlen(gameiter->event->count) >= 2 && gameiter->event->count[0] != '?' &&
       gameiter->event->count[1] != '?') {
-    return cw_buffer_emit_char_unquoted(buffer, gameiter->event->count[1]);
+    return cw_recwriter_emit_char_unquoted(writer, gameiter->event->count[1]);
   }
   else {
-    return cw_buffer_emit_char_unquoted(buffer, '0');
+    return cw_recwriter_emit_char_unquoted(writer, '0');
   }
 }
 
@@ -172,25 +170,25 @@ DECLARE_FIELDFUNC(cwevent_pitches)
   while (foo && isspace(*foo)) {
     foo++;
   }
-  return cw_buffer_emit_string(buffer, foo, 20);
+  return cw_recwriter_emit_string(writer, foo, 20);
 }
 
 /* Field 8 */
 DECLARE_FIELDFUNC(cwevent_visitor_score)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->score[0], 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->score[0], 2);
 }
 
 /* Field 9 */
 DECLARE_FIELDFUNC(cwevent_home_score)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->score[1], 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->score[1], 2);
 }
 
 /* Field 10 */
 DECLARE_FIELDFUNC(cwevent_batter)
 {
-  return cw_buffer_emit_string(buffer, gameiter->event->batter, 8);
+  return cw_recwriter_emit_string(writer, gameiter->event->batter, 8);
 }
 
 /* Field 11 */
@@ -225,14 +223,14 @@ DECLARE_FIELDFUNC(cwevent_batter_hand)
     }
   }
 
-  return cw_buffer_emit_char(buffer, batterHand);
+  return cw_recwriter_emit_char(writer, batterHand);
 }
 
 /* Field 12 */
 DECLARE_FIELDFUNC(cwevent_res_batter)
 {
-  return cw_buffer_emit_string(
-    buffer,
+  return cw_recwriter_emit_string(
+    writer,
     cw_gamestate_charged_batter(gameiter->state, gameiter->event->batter, gameiter->event_data),
     8);
 }
@@ -240,23 +238,24 @@ DECLARE_FIELDFUNC(cwevent_res_batter)
 /* Field 13 */
 DECLARE_FIELDFUNC(cwevent_res_batter_hand)
 {
-  return cw_buffer_emit_char(buffer,
-                             cw_gamestate_charged_batter_hand(
-                               gameiter->state, gameiter->event->batter, gameiter->event_data,
-                               (gameiter->event->batting_team == 0) ? visitors : home,
-                               (gameiter->event->batting_team == 0) ? home : visitors));
+  return cw_recwriter_emit_char(writer,
+                                cw_gamestate_charged_batter_hand(
+                                  gameiter->state, gameiter->event->batter, gameiter->event_data,
+                                  (gameiter->event->batting_team == 0) ? visitors : home,
+                                  (gameiter->event->batting_team == 0) ? home : visitors));
 }
 
-static inline int cwevent_fielder_id(CWBuffer *buffer, CWGameIterator *gameiter, int position)
+static inline int cwevent_fielder_id(CWRecordWriter *writer, CWGameIterator *gameiter,
+                                     int position)
 {
-  return cw_buffer_emit_string(
-    buffer, gameiter->state->fielders[position][1 - gameiter->state->batting_team], 8);
+  return cw_recwriter_emit_string(
+    writer, gameiter->state->fielders[position][1 - gameiter->state->batting_team], 8);
 }
 
 /* Field 14 */
 DECLARE_FIELDFUNC(cwevent_pitcher)
 {
-  return cwevent_fielder_id(buffer, gameiter, 1);
+  return cwevent_fielder_id(writer, gameiter, 1);
 }
 
 /* Field 15 */
@@ -273,14 +272,14 @@ DECLARE_FIELDFUNC(cwevent_pitcher_hand)
     pitcherHand = gameiter->event->pitcher_hand;
   }
 
-  return cw_buffer_emit_char(buffer, pitcherHand);
+  return cw_recwriter_emit_char(writer, pitcherHand);
 }
 
 /* Field 16 */
 DECLARE_FIELDFUNC(cwevent_res_pitcher)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_charged_pitcher(gameiter->state, gameiter->event_data), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_charged_pitcher(gameiter->state, gameiter->event_data), 8);
 }
 
 /* Field 17 */
@@ -297,134 +296,134 @@ DECLARE_FIELDFUNC(cwevent_res_pitcher_hand)
     resPitcherHand = gameiter->event->pitcher_hand;
   }
 
-  return cw_buffer_emit_char(buffer, resPitcherHand);
+  return cw_recwriter_emit_char(writer, resPitcherHand);
 }
 
 /* Field 18 */
 DECLARE_FIELDFUNC(cwevent_catcher)
 {
-  return cwevent_fielder_id(buffer, gameiter, 2);
+  return cwevent_fielder_id(writer, gameiter, 2);
 }
 
 /* Field 19 */
 DECLARE_FIELDFUNC(cwevent_first_baseman)
 {
-  return cwevent_fielder_id(buffer, gameiter, 3);
+  return cwevent_fielder_id(writer, gameiter, 3);
 }
 
 /* Field 20 */
 DECLARE_FIELDFUNC(cwevent_second_baseman)
 {
-  return cwevent_fielder_id(buffer, gameiter, 4);
+  return cwevent_fielder_id(writer, gameiter, 4);
 }
 
 /* Field 21 */
 DECLARE_FIELDFUNC(cwevent_third_baseman)
 {
-  return cwevent_fielder_id(buffer, gameiter, 5);
+  return cwevent_fielder_id(writer, gameiter, 5);
 }
 
 /* Field 22 */
 DECLARE_FIELDFUNC(cwevent_shortstop)
 {
-  return cwevent_fielder_id(buffer, gameiter, 6);
+  return cwevent_fielder_id(writer, gameiter, 6);
 }
 
 /* Field 23 */
 DECLARE_FIELDFUNC(cwevent_left_fielder)
 {
-  return cwevent_fielder_id(buffer, gameiter, 7);
+  return cwevent_fielder_id(writer, gameiter, 7);
 }
 
 /* Field 24 */
 DECLARE_FIELDFUNC(cwevent_center_fielder)
 {
-  return cwevent_fielder_id(buffer, gameiter, 8);
+  return cwevent_fielder_id(writer, gameiter, 8);
 }
 
 /* Field 25 */
 DECLARE_FIELDFUNC(cwevent_right_fielder)
 {
-  return cwevent_fielder_id(buffer, gameiter, 9);
+  return cwevent_fielder_id(writer, gameiter, 9);
 }
 
-static inline int cwevent_runner_id(CWBuffer *buffer, CWGameIterator *gameiter, int base)
+static inline int cwevent_runner_id(CWRecordWriter *writer, CWGameIterator *gameiter, int base)
 {
-  return cw_buffer_emit_string(buffer, gameiter->state->runners[base].runner, 8);
+  return cw_recwriter_emit_string(writer, gameiter->state->runners[base].runner, 8);
 }
 
 /* Field 26 */
 DECLARE_FIELDFUNC(cwevent_runner_first)
 {
-  return cwevent_runner_id(buffer, gameiter, 1);
+  return cwevent_runner_id(writer, gameiter, 1);
 }
 
 /* Field 27 */
 DECLARE_FIELDFUNC(cwevent_runner_second)
 {
-  return cwevent_runner_id(buffer, gameiter, 2);
+  return cwevent_runner_id(writer, gameiter, 2);
 }
 
 /* Field 28 */
 DECLARE_FIELDFUNC(cwevent_runner_third)
 {
-  return cwevent_runner_id(buffer, gameiter, 3);
+  return cwevent_runner_id(writer, gameiter, 3);
 }
 
 /* Field 29 */
 DECLARE_FIELDFUNC(cwevent_event_text)
 {
-  return cw_buffer_emit_string(buffer, gameiter->event->event_text, 20);
+  return cw_recwriter_emit_string(writer, gameiter->event->event_text, 20);
 }
 
 /* Field 30 */
 DECLARE_FIELDFUNC(cwevent_leadoff_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->state->is_leadoff);
+  return cw_recwriter_emit_flag(writer, gameiter->state->is_leadoff);
 }
 
 /* Field 31 */
 DECLARE_FIELDFUNC(cwevent_ph_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->state->ph_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->state->ph_flag);
 }
 
 /* Field 32 */
 DECLARE_FIELDFUNC(cwevent_defensive_position)
 {
-  return cw_buffer_emit_int(buffer,
-                            cw_gamestate_player_position(gameiter->state,
-                                                         gameiter->state->batting_team,
-                                                         gameiter->event->batter),
-                            2);
+  return cw_recwriter_emit_int(writer,
+                               cw_gamestate_player_position(gameiter->state,
+                                                            gameiter->state->batting_team,
+                                                            gameiter->event->batter),
+                               2);
 }
 
 /* Field 33 */
 DECLARE_FIELDFUNC(cwevent_lineup_position)
 {
-  return cw_buffer_emit_int(buffer,
-                            cw_gamestate_lineup_slot(gameiter->state,
-                                                     gameiter->state->batting_team,
-                                                     gameiter->event->batter),
-                            1);
+  return cw_recwriter_emit_int(writer,
+                               cw_gamestate_lineup_slot(gameiter->state,
+                                                        gameiter->state->batting_team,
+                                                        gameiter->event->batter),
+                               1);
 }
 
 /* Field 34 */
 DECLARE_FIELDFUNC(cwevent_event_type)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->event_type, 2);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->event_type, 2);
 }
 
 /* Field 35 */
 DECLARE_FIELDFUNC(cwevent_batter_event_flag)
 {
-  return cw_buffer_emit_flag(buffer, cw_event_is_batter(gameiter->event_data));
+  return cw_recwriter_emit_flag(writer, cw_event_is_batter(gameiter->event_data));
 }
 
 /* Field 36 */
 DECLARE_FIELDFUNC(cwevent_ab_flag)
 {
-  return cw_buffer_emit_flag(buffer, cw_event_is_official_ab(gameiter->event_data));
+  return cw_recwriter_emit_flag(writer, cw_event_is_official_ab(gameiter->event_data));
 }
 
 /* Field 37 */
@@ -437,255 +436,255 @@ DECLARE_FIELDFUNC(cwevent_hit_value)
     hit_value = (int) gameiter->event_data->event_type - (int) CW_EVENT_SINGLE + 1;
   }
 
-  return cw_buffer_emit_int(buffer, hit_value, 1);
+  return cw_recwriter_emit_int(writer, hit_value, 1);
 }
 
 /* Field 38 */
 DECLARE_FIELDFUNC(cwevent_sh_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->sh_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->sh_flag);
 }
 
 /* Field 39 */
 DECLARE_FIELDFUNC(cwevent_sf_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->sf_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->sf_flag);
 }
 
 /* Field 40 */
 DECLARE_FIELDFUNC(cwevent_outs_on_play)
 {
-  return cw_buffer_emit_int(buffer, cw_event_outs_on_play(gameiter->event_data), 1);
+  return cw_recwriter_emit_int(writer, cw_event_outs_on_play(gameiter->event_data), 1);
 }
 
 /* Field 41 */
 DECLARE_FIELDFUNC(cwevent_dp_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->dp_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->dp_flag);
 }
 
 /* Field 42 */
 DECLARE_FIELDFUNC(cwevent_tp_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->tp_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->tp_flag);
 }
 
 /* Field 43 */
 DECLARE_FIELDFUNC(cwevent_rbi_on_play)
 {
-  return cw_buffer_emit_int(buffer, cw_event_rbi_on_play(gameiter->event_data), 1);
+  return cw_recwriter_emit_int(writer, cw_event_rbi_on_play(gameiter->event_data), 1);
 }
 
 /* Field 44 */
 DECLARE_FIELDFUNC(cwevent_wp_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->wp_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->wp_flag);
 }
 
 /* Field 45 */
 DECLARE_FIELDFUNC(cwevent_pb_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->pb_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->pb_flag);
 }
 
 /* Field 46 */
 DECLARE_FIELDFUNC(cwevent_fielded_by)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->fielded_by, 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->fielded_by, 1);
 }
 
 /* Field 47 */
 DECLARE_FIELDFUNC(cwevent_batted_ball_type)
 {
   if (gameiter->event_data->batted_ball_type != ' ') {
-    return cw_buffer_emit_char(buffer, gameiter->event_data->batted_ball_type);
+    return cw_recwriter_emit_char(writer, gameiter->event_data->batted_ball_type);
   }
   else {
-    return cw_buffer_emit_string(buffer, "", 1);
+    return cw_recwriter_emit_string(writer, "", 1);
   }
 }
 
 /* Field 48 */
 DECLARE_FIELDFUNC(cwevent_bunt_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->bunt_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->bunt_flag);
 }
 
 /* Field 49 */
 DECLARE_FIELDFUNC(cwevent_foul_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->foul_flag);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->foul_flag);
 }
 
 /* Field 50 */
 DECLARE_FIELDFUNC(cwevent_hit_location)
 {
-  return cw_buffer_emit_string_rjust(buffer, gameiter->event_data->hit_location, 4);
+  return cw_recwriter_emit_string_rjust(writer, gameiter->event_data->hit_location, 4);
 }
 
 /* Field 51 */
 DECLARE_FIELDFUNC(cwevent_num_errors)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->num_errors, 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->num_errors, 1);
 }
 
 /* Field 52 */
 DECLARE_FIELDFUNC(cwevent_error1_player)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->errors[0], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->errors[0], 1);
 }
 
 /* Field 53 */
 DECLARE_FIELDFUNC(cwevent_error1_type)
 {
-  return cw_buffer_emit_char_rjust(buffer, gameiter->event_data->error_types[0], 4);
+  return cw_recwriter_emit_char_rjust(writer, gameiter->event_data->error_types[0], 4);
 }
 
 /* Field 54 */
 DECLARE_FIELDFUNC(cwevent_error2_player)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->errors[1], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->errors[1], 1);
 }
 
 /* Field 55 */
 DECLARE_FIELDFUNC(cwevent_error2_type)
 {
-  return cw_buffer_emit_char_rjust(buffer, gameiter->event_data->error_types[1], 4);
+  return cw_recwriter_emit_char_rjust(writer, gameiter->event_data->error_types[1], 4);
 }
 
 /* Field 56 */
 DECLARE_FIELDFUNC(cwevent_error3_player)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->errors[2], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->errors[2], 1);
 }
 
 /* Field 57 */
 DECLARE_FIELDFUNC(cwevent_error3_type)
 {
-  return cw_buffer_emit_char_rjust(buffer, gameiter->event_data->error_types[2], 4);
+  return cw_recwriter_emit_char_rjust(writer, gameiter->event_data->error_types[2], 4);
 }
 
 /* Field 58 */
 DECLARE_FIELDFUNC(cwevent_batter_advance)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->advance[0], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->advance[0], 1);
 }
 
 /* Field 59 */
 DECLARE_FIELDFUNC(cwevent_runner1_advance)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->advance[1], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->advance[1], 1);
 }
 
 /* Field 60 */
 DECLARE_FIELDFUNC(cwevent_runner2_advance)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->advance[2], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->advance[2], 1);
 }
 
 /* Field 61 */
 DECLARE_FIELDFUNC(cwevent_runner3_advance)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->advance[3], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->advance[3], 1);
 }
 
 /* Field 62 */
 DECLARE_FIELDFUNC(cwevent_play_on_batter)
 {
-  return cw_buffer_emit_string_rjust(buffer, gameiter->event_data->play[0], 12);
+  return cw_recwriter_emit_string_rjust(writer, gameiter->event_data->play[0], 12);
 }
 
 /* Field 63 */
 DECLARE_FIELDFUNC(cwevent_play_on_runner1)
 {
-  return cw_buffer_emit_string_rjust(buffer, gameiter->event_data->play[1], 12);
+  return cw_recwriter_emit_string_rjust(writer, gameiter->event_data->play[1], 12);
 }
 
 /* Field 64 */
 DECLARE_FIELDFUNC(cwevent_play_on_runner2)
 {
-  return cw_buffer_emit_string_rjust(buffer, gameiter->event_data->play[2], 12);
+  return cw_recwriter_emit_string_rjust(writer, gameiter->event_data->play[2], 12);
 }
 
 /* Field 65 */
 DECLARE_FIELDFUNC(cwevent_play_on_runner3)
 {
-  return cw_buffer_emit_string_rjust(buffer, gameiter->event_data->play[3], 12);
+  return cw_recwriter_emit_string_rjust(writer, gameiter->event_data->play[3], 12);
 }
 
 /* Field 66 */
 DECLARE_FIELDFUNC(cwevent_sb2_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->sb_flag[1]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->sb_flag[1]);
 }
 
 /* Field 67 */
 DECLARE_FIELDFUNC(cwevent_sb3_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->sb_flag[2]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->sb_flag[2]);
 }
 
 /* Field 68 */
 DECLARE_FIELDFUNC(cwevent_sbh_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->sb_flag[3]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->sb_flag[3]);
 }
 
 /* Field 69 */
 DECLARE_FIELDFUNC(cwevent_cs2_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->cs_flag[1]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->cs_flag[1]);
 }
 
 /* Field 70 */
 DECLARE_FIELDFUNC(cwevent_cs3_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->cs_flag[2]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->cs_flag[2]);
 }
 
 /* Field 71 */
 DECLARE_FIELDFUNC(cwevent_csh_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->cs_flag[3]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->cs_flag[3]);
 }
 
 /* Field 72 */
 DECLARE_FIELDFUNC(cwevent_po1_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->po_flag[1]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->po_flag[1]);
 }
 
 /* Field 73 */
 DECLARE_FIELDFUNC(cwevent_po2_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->po_flag[2]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->po_flag[2]);
 }
 
 /* Field 74 */
 DECLARE_FIELDFUNC(cwevent_po3_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->po_flag[3]);
+  return cw_recwriter_emit_flag(writer, gameiter->event_data->po_flag[3]);
 }
 
 /* Field 75 */
 DECLARE_FIELDFUNC(cwevent_responsible_pitcher1)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 1), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 1), 8);
 }
 
 /* Field 76 */
 DECLARE_FIELDFUNC(cwevent_responsible_pitcher2)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 2), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 2), 8);
 }
 
 /* Field 77 */
 DECLARE_FIELDFUNC(cwevent_responsible_pitcher3)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 3), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, 3), 8);
 }
 
 /* Field 78 */
@@ -695,7 +694,7 @@ DECLARE_FIELDFUNC(cwevent_new_game_flag)
   while (event && !strcmp(event->event_text, "NP")) {
     event = event->prev;
   }
-  return cw_buffer_emit_flag(buffer, event == NULL);
+  return cw_recwriter_emit_flag(writer, event == NULL);
 }
 
 /* Field 79 */
@@ -705,114 +704,114 @@ DECLARE_FIELDFUNC(cwevent_end_game_flag)
   while (event && !strcmp(event->event_text, "NP")) {
     event = event->next;
   }
-  return cw_buffer_emit_flag(buffer, (event == NULL));
+  return cw_recwriter_emit_flag(writer, (event == NULL));
 }
 
 /* Field 80 */
 DECLARE_FIELDFUNC(cwevent_pr1_flag)
 {
-  return cw_buffer_emit_flag_rjust(buffer, gameiter->state->removed_for_pr[1] != NULL, 8);
+  return cw_recwriter_emit_flag_rjust(writer, gameiter->state->removed_for_pr[1] != NULL, 8);
 }
 
 /* Field 81 */
 DECLARE_FIELDFUNC(cwevent_pr2_flag)
 {
-  return cw_buffer_emit_flag_rjust(buffer, gameiter->state->removed_for_pr[2] != NULL, 8);
+  return cw_recwriter_emit_flag_rjust(writer, gameiter->state->removed_for_pr[2] != NULL, 8);
 }
 
 /* Field 82 */
 DECLARE_FIELDFUNC(cwevent_pr3_flag)
 {
-  return cw_buffer_emit_flag_rjust(buffer, gameiter->state->removed_for_pr[3] != NULL, 8);
+  return cw_recwriter_emit_flag_rjust(writer, gameiter->state->removed_for_pr[3] != NULL, 8);
 }
 
 /* Field 83 */
 DECLARE_FIELDFUNC(cwevent_removed_runner1)
 {
-  return cw_buffer_emit_string(
-    buffer, ((gameiter->state->removed_for_pr[1]) ? gameiter->state->removed_for_pr[1] : ""), 8);
+  return cw_recwriter_emit_string(
+    writer, ((gameiter->state->removed_for_pr[1]) ? gameiter->state->removed_for_pr[1] : ""), 8);
 }
 
 /* Field 84 */
 DECLARE_FIELDFUNC(cwevent_removed_runner2)
 {
-  return cw_buffer_emit_string(
-    buffer, ((gameiter->state->removed_for_pr[2]) ? gameiter->state->removed_for_pr[2] : ""), 8);
+  return cw_recwriter_emit_string(
+    writer, ((gameiter->state->removed_for_pr[2]) ? gameiter->state->removed_for_pr[2] : ""), 8);
 }
 
 /* Field 85 */
 DECLARE_FIELDFUNC(cwevent_removed_runner3)
 {
-  return cw_buffer_emit_string(
-    buffer, ((gameiter->state->removed_for_pr[3]) ? gameiter->state->removed_for_pr[3] : ""), 8);
+  return cw_recwriter_emit_string(
+    writer, ((gameiter->state->removed_for_pr[3]) ? gameiter->state->removed_for_pr[3] : ""), 8);
 }
 
 /* Field 86 */
 DECLARE_FIELDFUNC(cwevent_removed_batter)
 {
-  return cw_buffer_emit_string(
-    buffer, ((gameiter->state->removed_for_ph) ? gameiter->state->removed_for_ph : ""), 8);
+  return cw_recwriter_emit_string(
+    writer, ((gameiter->state->removed_for_ph) ? gameiter->state->removed_for_ph : ""), 8);
 }
 
 /* Field 87 */
 DECLARE_FIELDFUNC(cwevent_removed_batter_position)
 {
-  return cw_buffer_emit_int(
-    buffer, ((gameiter->state->removed_for_ph) ? gameiter->state->removed_position : 0), 2);
+  return cw_recwriter_emit_int(
+    writer, ((gameiter->state->removed_for_ph) ? gameiter->state->removed_position : 0), 2);
 }
 
 /* Field 88 */
 DECLARE_FIELDFUNC(cwevent_putout1)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->putouts[0], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->putouts[0], 1);
 }
 
 /* Field 89 */
 DECLARE_FIELDFUNC(cwevent_putout2)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->putouts[1], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->putouts[1], 1);
 }
 
 /* Field 90 */
 DECLARE_FIELDFUNC(cwevent_putout3)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->putouts[2], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->putouts[2], 1);
 }
 
 /* Field 91 */
 DECLARE_FIELDFUNC(cwevent_assist1)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[0], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[0], 1);
 }
 
 /* Field 92 */
 DECLARE_FIELDFUNC(cwevent_assist2)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[1], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[1], 1);
 }
 
 /* Field 93 */
 DECLARE_FIELDFUNC(cwevent_assist3)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[2], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[2], 1);
 }
 
 /* Field 94 */
 DECLARE_FIELDFUNC(cwevent_assist4)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[3], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[3], 1);
 }
 
 /* Field 95 */
 DECLARE_FIELDFUNC(cwevent_assist5)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[4], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[4], 1);
 }
 
 /* Field 96 */
 DECLARE_FIELDFUNC(cwevent_event_number)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->event_count + 1, 3);
+  return cw_recwriter_emit_int(writer, gameiter->state->event_count + 1, 3);
 }
 
 static field_struct field_data[] = {
@@ -937,17 +936,17 @@ static field_struct field_data[] = {
 /* Extended Field 0 */
 DECLARE_FIELDFUNC(cwevent_home_team_id)
 {
-  return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
+  return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
 }
 
 /* Extended Field 1 */
 DECLARE_FIELDFUNC(cwevent_batting_team_id)
 {
   if (gameiter->state->batting_team == 0) {
-    return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
+    return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
   }
   else {
-    return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
+    return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
   }
 }
 
@@ -955,10 +954,10 @@ DECLARE_FIELDFUNC(cwevent_batting_team_id)
 DECLARE_FIELDFUNC(cwevent_fielding_team_id)
 {
   if (gameiter->state->batting_team == 1) {
-    return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
+    return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "visteam"), 3);
   }
   else {
-    return cw_buffer_emit_string(buffer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
+    return cw_recwriter_emit_string(writer, cw_game_info_lookup(gameiter->game, "hometeam"), 3);
   }
 }
 
@@ -967,10 +966,10 @@ DECLARE_FIELDFUNC(cwevent_half_inning)
 {
   if (cw_game_info_lookup(gameiter->game, "htbf") &&
       !strcmp(cw_game_info_lookup(gameiter->game, "htbf"), "true")) {
-    return cw_buffer_emit_int(buffer, 1 - gameiter->state->batting_team, 1);
+    return cw_recwriter_emit_int(writer, 1 - gameiter->state->batting_team, 1);
   }
   else {
-    return cw_buffer_emit_int(buffer, gameiter->state->batting_team, 1);
+    return cw_recwriter_emit_int(writer, gameiter->state->batting_team, 1);
   }
 }
 
@@ -982,17 +981,17 @@ DECLARE_FIELDFUNC(cwevent_start_half_inning)
   while (event) {
     if (event->inning != gameiter->event->inning ||
         event->batting_team != gameiter->event->batting_team) {
-      return cw_buffer_emit_flag(buffer, 1);
+      return cw_recwriter_emit_flag(writer, 1);
     }
     else if (strcmp(event->event_text, "NP") != 0) {
-      return cw_buffer_emit_flag(buffer, 0);
+      return cw_recwriter_emit_flag(writer, 0);
     }
     else {
       event = event->prev;
     }
   }
 
-  return cw_buffer_emit_flag(buffer, 1);
+  return cw_recwriter_emit_flag(writer, 1);
 }
 
 /* Extended Field 5 */
@@ -1003,54 +1002,55 @@ DECLARE_FIELDFUNC(cwevent_end_half_inning)
   while (event) {
     if (event->inning != gameiter->event->inning ||
         event->batting_team != gameiter->event->batting_team) {
-      return cw_buffer_emit_flag(buffer, 1);
+      return cw_recwriter_emit_flag(writer, 1);
     }
     else if (strcmp(event->event_text, "NP") != 0) {
-      return cw_buffer_emit_flag(buffer, 0);
+      return cw_recwriter_emit_flag(writer, 0);
     }
     else {
       event = event->next;
     }
   }
 
-  return cw_buffer_emit_flag(buffer, 1);
+  return cw_recwriter_emit_flag(writer, 1);
 }
 
 /* Extended Field 6 */
 DECLARE_FIELDFUNC(cwevent_offense_score)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->score[gameiter->state->batting_team], 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->score[gameiter->state->batting_team], 2);
 }
 
 /* Extended Field 7 */
 DECLARE_FIELDFUNC(cwevent_defense_score)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->score[1 - gameiter->state->batting_team], 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->score[1 - gameiter->state->batting_team],
+                               2);
 }
 
 /* Extended Field 8 */
 DECLARE_FIELDFUNC(cwevent_offense_score_inning)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->inning_score, 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->inning_score, 2);
 }
 
 /* Extended Field 9 */
 DECLARE_FIELDFUNC(cwevent_offense_batters_game)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->num_batters[gameiter->state->batting_team],
-                            3);
+  return cw_recwriter_emit_int(writer, gameiter->state->num_batters[gameiter->state->batting_team],
+                               3);
 }
 
 /* Extended Field 10 */
 DECLARE_FIELDFUNC(cwevent_offense_batters_inning)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->inning_batters, 2);
+  return cw_recwriter_emit_int(writer, gameiter->state->inning_batters, 2);
 }
 
 /* Extended Field 11 */
 DECLARE_FIELDFUNC(cwevent_start_pa_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->state->is_new_pa);
+  return cw_recwriter_emit_flag(writer, gameiter->state->is_new_pa);
 }
 
 /* Extended Field 12 */
@@ -1059,7 +1059,7 @@ DECLARE_FIELDFUNC(cwevent_truncated_pa_flag)
   CWGameIterator *gi;
 
   if (cw_event_is_batter(gameiter->event_data)) {
-    return cw_buffer_emit_flag(buffer, 0);
+    return cw_recwriter_emit_flag(writer, 0);
   }
 
   gi = cw_gameiter_copy(gameiter);
@@ -1070,7 +1070,7 @@ DECLARE_FIELDFUNC(cwevent_truncated_pa_flag)
       if (cw_event_is_batter(gi->event_data)) {
         cw_gameiter_cleanup(gi);
         free(gi);
-        return cw_buffer_emit_flag(buffer, 0);
+        return cw_recwriter_emit_flag(writer, 0);
       }
     }
     cw_gameiter_next(gi);
@@ -1078,17 +1078,17 @@ DECLARE_FIELDFUNC(cwevent_truncated_pa_flag)
 
   cw_gameiter_cleanup(gi);
   free(gi);
-  return cw_buffer_emit_flag(buffer, 1);
+  return cw_recwriter_emit_flag(writer, 1);
 }
 
 /* Extended Field 13 */
 DECLARE_FIELDFUNC(cwevent_base_state_start)
 {
-  return cw_buffer_emit_int(buffer,
-                            ((cw_gamestate_base_occupied(gameiter->state, 3) ? 4 : 0) +
-                             (cw_gamestate_base_occupied(gameiter->state, 2) ? 2 : 0) +
-                             (cw_gamestate_base_occupied(gameiter->state, 1) ? 1 : 0)),
-                            1);
+  return cw_recwriter_emit_int(writer,
+                               ((cw_gamestate_base_occupied(gameiter->state, 3) ? 4 : 0) +
+                                (cw_gamestate_base_occupied(gameiter->state, 2) ? 2 : 0) +
+                                (cw_gamestate_base_occupied(gameiter->state, 1) ? 1 : 0)),
+                               1);
 }
 
 /* Extended Field 14 */
@@ -1109,7 +1109,7 @@ DECLARE_FIELDFUNC(cwevent_base_state_end)
     }
   }
 
-  return cw_buffer_emit_int(buffer, 4 * r3 + 2 * r2 + r1, 1);
+  return cw_recwriter_emit_int(writer, 4 * r3 + 2 * r2 + r1, 1);
 }
 
 /* Extended Field 15 */
@@ -1119,10 +1119,10 @@ DECLARE_FIELDFUNC(cwevent_batter_is_starter)
 
   for (app = gameiter->game->first_starter; app != NULL; app = app->next) {
     if (!strcmp(app->player_id, gameiter->event->batter)) {
-      return cw_buffer_emit_flag(buffer, 1);
+      return cw_recwriter_emit_flag(writer, 1);
     }
   }
-  return cw_buffer_emit_flag(buffer, 0);
+  return cw_recwriter_emit_flag(writer, 0);
 }
 
 /* Extended Field 16 */
@@ -1134,10 +1134,10 @@ DECLARE_FIELDFUNC(cwevent_res_batter_is_starter)
     if (!strcmp(app->player_id,
                 cw_gamestate_charged_batter(gameiter->state, gameiter->event->batter,
                                             gameiter->event_data))) {
-      return cw_buffer_emit_flag(buffer, 1);
+      return cw_recwriter_emit_flag(writer, 1);
     }
   }
-  return cw_buffer_emit_flag(buffer, 0);
+  return cw_recwriter_emit_flag(writer, 0);
 }
 
 /* For on deck and in the hold batters, the lineup slot of the current batter
@@ -1152,8 +1152,8 @@ DECLARE_FIELDFUNC(cwevent_batter_on_deck)
                                              gameiter->event->batter);
   /* remember that lineups are 1-based, not 0-based */
   int next_batter = lineup_slot % 9 + 1;
-  return cw_buffer_emit_string(
-    buffer, gameiter->state->lineups[next_batter][gameiter->state->batting_team].player_id, 8);
+  return cw_recwriter_emit_string(
+    writer, gameiter->state->lineups[next_batter][gameiter->state->batting_team].player_id, 8);
 }
 
 /* Dickson's encyclopedia is somewhat on the fence as to whether
@@ -1166,8 +1166,8 @@ DECLARE_FIELDFUNC(cwevent_batter_in_the_hold)
                                              gameiter->event->batter);
   /* remember that lineups are 1-based, not 0-based */
   int next_batter = (lineup_slot + 1) % 9 + 1;
-  return cw_buffer_emit_string(
-    buffer, gameiter->state->lineups[next_batter][gameiter->state->batting_team].player_id, 8);
+  return cw_recwriter_emit_string(
+    writer, gameiter->state->lineups[next_batter][gameiter->state->batting_team].player_id, 8);
 }
 
 /* Extended Field 19 */
@@ -1178,9 +1178,9 @@ DECLARE_FIELDFUNC(cwevent_pitcher_is_starter)
 
   if (app &&
       !strcmp(app->player_id, gameiter->state->fielders[1][1 - gameiter->state->batting_team])) {
-    return cw_buffer_emit_flag(buffer, 1);
+    return cw_recwriter_emit_flag(writer, 1);
   }
-  return cw_buffer_emit_flag(buffer, 0);
+  return cw_recwriter_emit_flag(writer, 0);
 }
 
 /* Extended Field 20 */
@@ -1191,23 +1191,23 @@ DECLARE_FIELDFUNC(cwevent_res_pitcher_is_starter)
 
   if (app && !strcmp(app->player_id,
                      cw_gamestate_charged_pitcher(gameiter->state, gameiter->event_data))) {
-    return cw_buffer_emit_flag(buffer, 1);
+    return cw_recwriter_emit_flag(writer, 1);
   }
-  return cw_buffer_emit_flag(buffer, 0);
+  return cw_recwriter_emit_flag(writer, 0);
 }
 
 /* Extended Field 21 */
 DECLARE_FIELDFUNC(cwevent_runner1_defensive_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 1)) {
-    return cw_buffer_emit_int(buffer, 0, 2);
+    return cw_recwriter_emit_int(writer, 0, 2);
   }
   else {
-    return cw_buffer_emit_int(buffer,
-                              cw_gamestate_runner_position(gameiter->state,
-                                                           gameiter->state->batting_team,
-                                                           gameiter->state->runners[1].runner),
-                              2);
+    return cw_recwriter_emit_int(writer,
+                                 cw_gamestate_runner_position(gameiter->state,
+                                                              gameiter->state->batting_team,
+                                                              gameiter->state->runners[1].runner),
+                                 2);
   }
 }
 
@@ -1215,34 +1215,34 @@ DECLARE_FIELDFUNC(cwevent_runner1_defensive_position)
 DECLARE_FIELDFUNC(cwevent_runner1_lineup_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 1)) {
-    return cw_buffer_emit_int(buffer, 0, 1);
+    return cw_recwriter_emit_int(writer, 0, 1);
   }
 
-  return cw_buffer_emit_int(buffer,
-                            cw_gamestate_lineup_slot(gameiter->state,
-                                                     gameiter->state->batting_team,
-                                                     gameiter->state->runners[1].runner),
-                            1);
+  return cw_recwriter_emit_int(writer,
+                               cw_gamestate_lineup_slot(gameiter->state,
+                                                        gameiter->state->batting_team,
+                                                        gameiter->state->runners[1].runner),
+                               1);
 }
 
 /* Extended Field 23 */
 DECLARE_FIELDFUNC(cwevent_runner1_src_event)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->runners[1].src_event, 3);
+  return cw_recwriter_emit_int(writer, gameiter->state->runners[1].src_event, 3);
 }
 
 /* Extended Field 24 */
 DECLARE_FIELDFUNC(cwevent_runner2_defensive_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 2)) {
-    return cw_buffer_emit_int(buffer, 0, 2);
+    return cw_recwriter_emit_int(writer, 0, 2);
   }
   else {
-    return cw_buffer_emit_int(buffer,
-                              cw_gamestate_runner_position(gameiter->state,
-                                                           gameiter->state->batting_team,
-                                                           gameiter->state->runners[2].runner),
-                              2);
+    return cw_recwriter_emit_int(writer,
+                                 cw_gamestate_runner_position(gameiter->state,
+                                                              gameiter->state->batting_team,
+                                                              gameiter->state->runners[2].runner),
+                                 2);
   }
 }
 
@@ -1250,34 +1250,34 @@ DECLARE_FIELDFUNC(cwevent_runner2_defensive_position)
 DECLARE_FIELDFUNC(cwevent_runner2_lineup_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 2)) {
-    return cw_buffer_emit_int(buffer, 0, 1);
+    return cw_recwriter_emit_int(writer, 0, 1);
   }
 
-  return cw_buffer_emit_int(buffer,
-                            cw_gamestate_lineup_slot(gameiter->state,
-                                                     gameiter->state->batting_team,
-                                                     gameiter->state->runners[2].runner),
-                            1);
+  return cw_recwriter_emit_int(writer,
+                               cw_gamestate_lineup_slot(gameiter->state,
+                                                        gameiter->state->batting_team,
+                                                        gameiter->state->runners[2].runner),
+                               1);
 }
 
 /* Extended Field 26 */
 DECLARE_FIELDFUNC(cwevent_runner2_src_event)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->runners[2].src_event, 3);
+  return cw_recwriter_emit_int(writer, gameiter->state->runners[2].src_event, 3);
 }
 
 /* Extended Field 27 */
 DECLARE_FIELDFUNC(cwevent_runner3_defensive_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 3)) {
-    return cw_buffer_emit_int(buffer, 0, 2);
+    return cw_recwriter_emit_int(writer, 0, 2);
   }
   else {
-    return cw_buffer_emit_int(buffer,
-                              cw_gamestate_runner_position(gameiter->state,
-                                                           gameiter->state->batting_team,
-                                                           gameiter->state->runners[3].runner),
-                              2);
+    return cw_recwriter_emit_int(writer,
+                                 cw_gamestate_runner_position(gameiter->state,
+                                                              gameiter->state->batting_team,
+                                                              gameiter->state->runners[3].runner),
+                                 2);
   }
 }
 
@@ -1285,152 +1285,152 @@ DECLARE_FIELDFUNC(cwevent_runner3_defensive_position)
 DECLARE_FIELDFUNC(cwevent_runner3_lineup_position)
 {
   if (!cw_gamestate_base_occupied(gameiter->state, 3)) {
-    return cw_buffer_emit_int(buffer, 0, 1);
+    return cw_recwriter_emit_int(writer, 0, 1);
   }
 
-  return cw_buffer_emit_int(buffer,
-                            cw_gamestate_lineup_slot(gameiter->state,
-                                                     gameiter->state->batting_team,
-                                                     gameiter->state->runners[3].runner),
-                            1);
+  return cw_recwriter_emit_int(writer,
+                               cw_gamestate_lineup_slot(gameiter->state,
+                                                        gameiter->state->batting_team,
+                                                        gameiter->state->runners[3].runner),
+                               1);
 }
 
 /* Extended Field 29 */
 DECLARE_FIELDFUNC(cwevent_runner3_src_event)
 {
-  return cw_buffer_emit_int(buffer, gameiter->state->runners[3].src_event, 3);
+  return cw_recwriter_emit_int(writer, gameiter->state->runners[3].src_event, 3);
 }
 
 /* Extended Field 30 */
 DECLARE_FIELDFUNC(cwevent_responsible_catcher1)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 1), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 1), 8);
 }
 
 /* Extended Field 31 */
 DECLARE_FIELDFUNC(cwevent_responsible_catcher2)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 2), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 2), 8);
 }
 
 /* Extended Field 32 */
 DECLARE_FIELDFUNC(cwevent_responsible_catcher3)
 {
-  return cw_buffer_emit_string(
-    buffer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 3), 8);
+  return cw_recwriter_emit_string(
+    writer, cw_gamestate_responsible_catcher(gameiter->state, gameiter->event_data, 3), 8);
 }
 
 /* Extended Field 33 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_thrown), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_thrown), 2);
 }
 
 /* Extended Field 34 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls_called)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_called), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_called), 2);
 }
 
 /* Extended Field 35 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls_intentional)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_intentional), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_intentional), 2);
 }
 
 /* Extended Field 36 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls_pitchout)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_pitchout), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_pitchout), 2);
 }
 
 /* Extended Field 37 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls_hit_batter)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_hit_batter), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_hit_batter), 2);
 }
 
 /* Extended Field 38 */
 DECLARE_FIELDFUNC(cwevent_pitches_balls_other)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_other), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_ball_other), 2);
 }
 
 /* Extended Field 39 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_thrown), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_thrown), 2);
 }
 
 /* Extended Field 40 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes_called)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_called), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_called), 2);
 }
 
 /* Extended Field 41 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes_swinging)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_swinging), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_swinging), 2);
 }
 
 /* Extended Field 42 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes_foul)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_foul), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_foul), 2);
 }
 
 /* Extended Field 43 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes_inplay)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_inplay), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_inplay), 2);
 }
 
 /* Extended Field 44 */
 DECLARE_FIELDFUNC(cwevent_pitches_strikes_other)
 {
-  return cw_buffer_emit_int(
-    buffer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_other), 2);
+  return cw_recwriter_emit_int(
+    writer, cw_pitch_count_pitches(gameiter->event->pitches, cw_pitch_strike_other), 2);
 }
 
 /* Extended Field 45 */
 DECLARE_FIELDFUNC(cwevent_runs_on_play)
 {
-  return cw_buffer_emit_int(buffer, cw_event_runs_on_play(gameiter->event_data), 1);
+  return cw_recwriter_emit_int(writer, cw_event_runs_on_play(gameiter->event_data), 1);
 }
 
 /* Extended Field 46 */
 DECLARE_FIELDFUNC(cwevent_fielded_by_id)
 {
   if (gameiter->event_data->fielded_by == 0) {
-    return cw_buffer_emit_string(buffer, "", 8);
+    return cw_recwriter_emit_string(writer, "", 8);
   }
   else {
-    return cw_buffer_emit_string(buffer,
-                                 gameiter->state->fielders[gameiter->event_data->fielded_by]
-                                                          [1 - gameiter->state->batting_team],
-                                 8);
+    return cw_recwriter_emit_string(writer,
+                                    gameiter->state->fielders[gameiter->event_data->fielded_by]
+                                                             [1 - gameiter->state->batting_team],
+                                    8);
   }
 }
 
 /* Extended Field 47 */
 DECLARE_FIELDFUNC(cwevent_force_second_flag)
 {
-  return cw_buffer_emit_flag(
-    buffer, gameiter->event_data->fc_flag[1] &&
+  return cw_recwriter_emit_flag(
+    writer, gameiter->event_data->fc_flag[1] &&
               (gameiter->event_data->gdp_flag ||
                (gameiter->event_data->dp_flag && gameiter->event_data->primary_out_flag[1]) ||
                gameiter->event_data->force_flag));
@@ -1439,8 +1439,8 @@ DECLARE_FIELDFUNC(cwevent_force_second_flag)
 /* Extended Field 48 */
 DECLARE_FIELDFUNC(cwevent_force_third_flag)
 {
-  return cw_buffer_emit_flag(
-    buffer, gameiter->event_data->fc_flag[2] &&
+  return cw_recwriter_emit_flag(
+    writer, gameiter->event_data->fc_flag[2] &&
               (gameiter->event_data->gdp_flag ||
                (gameiter->event_data->dp_flag && gameiter->event_data->primary_out_flag[2]) ||
                gameiter->event_data->force_flag));
@@ -1449,8 +1449,8 @@ DECLARE_FIELDFUNC(cwevent_force_third_flag)
 /* Extended Field 49 */
 DECLARE_FIELDFUNC(cwevent_force_home_flag)
 {
-  return cw_buffer_emit_flag(
-    buffer, gameiter->event_data->fc_flag[3] &&
+  return cw_recwriter_emit_flag(
+    writer, gameiter->event_data->fc_flag[3] &&
               (gameiter->event_data->gdp_flag ||
                (gameiter->event_data->dp_flag && gameiter->event_data->primary_out_flag[3]) ||
                gameiter->event_data->force_flag));
@@ -1459,112 +1459,113 @@ DECLARE_FIELDFUNC(cwevent_force_home_flag)
 /* Extended Field 50 */
 DECLARE_FIELDFUNC(cwevent_safe_on_error_flag)
 {
-  return cw_buffer_emit_flag(buffer, gameiter->event_data->event_type == CW_EVENT_ERROR ||
-                                       (gameiter->event_data->event_type == CW_EVENT_GENERICOUT &&
-                                        gameiter->event_data->muff_flag[0]));
+  return cw_recwriter_emit_flag(writer,
+                                gameiter->event_data->event_type == CW_EVENT_ERROR ||
+                                  (gameiter->event_data->event_type == CW_EVENT_GENERICOUT &&
+                                   gameiter->event_data->muff_flag[0]));
 }
 
 /* Extended Field 51 */
 DECLARE_FIELDFUNC(cwevent_batter_fate)
 {
-  return cw_buffer_emit_int(buffer, cw_gameiter_runner_fate(gameiter, 0), 1);
+  return cw_recwriter_emit_int(writer, cw_gameiter_runner_fate(gameiter, 0), 1);
 }
 
 /* Extended Field 52 */
 DECLARE_FIELDFUNC(cwevent_runner1_fate)
 {
-  return cw_buffer_emit_int(buffer, cw_gameiter_runner_fate(gameiter, 1), 1);
+  return cw_recwriter_emit_int(writer, cw_gameiter_runner_fate(gameiter, 1), 1);
 }
 
 /* Extended Field 53 */
 DECLARE_FIELDFUNC(cwevent_runner2_fate)
 {
-  return cw_buffer_emit_int(buffer, cw_gameiter_runner_fate(gameiter, 2), 1);
+  return cw_recwriter_emit_int(writer, cw_gameiter_runner_fate(gameiter, 2), 1);
 }
 
 /* Extended Field 54 */
 DECLARE_FIELDFUNC(cwevent_runner3_fate)
 {
-  return cw_buffer_emit_int(buffer, cw_gameiter_runner_fate(gameiter, 3), 1);
+  return cw_recwriter_emit_int(writer, cw_gameiter_runner_fate(gameiter, 3), 1);
 }
 
 /* Extended Field 55 */
 DECLARE_FIELDFUNC(cwevent_inning_future_runs)
 {
-  return cw_buffer_emit_int(buffer, cwevent_future_runs(gameiter), 2);
+  return cw_recwriter_emit_int(writer, cwevent_future_runs(gameiter), 2);
 }
 
 /* Extended Field 56 */
 DECLARE_FIELDFUNC(cwevent_assist6)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[5], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[5], 1);
 }
 
 /* Extended Field 57 */
 DECLARE_FIELDFUNC(cwevent_assist7)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[6], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[6], 1);
 }
 
 /* Extended Field 58 */
 DECLARE_FIELDFUNC(cwevent_assist8)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[7], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[7], 1);
 }
 
 /* Extended Field 59 */
 DECLARE_FIELDFUNC(cwevent_assist9)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[8], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[8], 1);
 }
 
 /* Extended Field 60 */
 DECLARE_FIELDFUNC(cwevent_assist10)
 {
-  return cw_buffer_emit_int(buffer, gameiter->event_data->assists[9], 1);
+  return cw_recwriter_emit_int(writer, gameiter->event_data->assists[9], 1);
 }
 
 /* Extended Field 61 */
 DECLARE_FIELDFUNC(cwevent_unknown_out_flag)
 {
-  return cw_buffer_emit_flag(buffer, !strcmp(gameiter->event_data->play[0], "99") ||
-                                       !strcmp(gameiter->event_data->play[1], "99") ||
-                                       !strcmp(gameiter->event_data->play[2], "99") ||
-                                       !strcmp(gameiter->event_data->play[3], "99"));
+  return cw_recwriter_emit_flag(writer, !strcmp(gameiter->event_data->play[0], "99") ||
+                                          !strcmp(gameiter->event_data->play[1], "99") ||
+                                          !strcmp(gameiter->event_data->play[2], "99") ||
+                                          !strcmp(gameiter->event_data->play[3], "99"));
 }
 
 /* Extended Field 62 */
 DECLARE_FIELDFUNC(cwevent_uncertain_play_flag)
 {
-  return cw_buffer_emit_flag(
-    buffer, gameiter->event->event_text[strlen(gameiter->event->event_text) - 1] == '#');
+  return cw_recwriter_emit_flag(
+    writer, gameiter->event->event_text[strlen(gameiter->event->event_text) - 1] == '#');
 }
 
 /* Extended Field 63 */
 DECLARE_FIELDFUNC(cwevent_count_text)
 {
-  return cw_buffer_emit_string(buffer, gameiter->event->count, 2);
+  return cw_recwriter_emit_string(writer, gameiter->event->count, 2);
 }
 
 /* Extended Field 64 */
 DECLARE_FIELDFUNC(cwevent_runner1_auto)
 {
-  return cw_buffer_emit_flag(
-    buffer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 1));
+  return cw_recwriter_emit_flag(
+    writer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 1));
 }
 
 /* Extended Field 65 */
 DECLARE_FIELDFUNC(cwevent_runner2_auto)
 {
-  return cw_buffer_emit_flag(
-    buffer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 2));
+  return cw_recwriter_emit_flag(
+    writer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 2));
 }
 
 /* Extended Field 66 */
 DECLARE_FIELDFUNC(cwevent_runner3_auto)
 {
-  return cw_buffer_emit_flag(
-    buffer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 3));
+  return cw_recwriter_emit_flag(
+    writer, cw_gamestate_runner_is_auto(gameiter->state, gameiter->event_data, 3));
 }
 
 static field_struct ext_field_data[] = {
@@ -1680,10 +1681,9 @@ static field_struct ext_field_data[] = {
   /* 66 */
   {cwevent_runner3_auto, "RUN3_AUTO_FL", "whether runner on third is an automatic runner"}};
 
-void cwevent_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
+void cwevent_process_game(CWOutput *output, CWGame *game, CWRoster *visitors, CWRoster *home)
 {
-  char output_line[4096];
-  CWBuffer buf;
+  CWRecordWriter writer;
   int i;
 
   CWGameIterator *gameiter = cw_gameiter_create(game);
@@ -1696,27 +1696,20 @@ void cwevent_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
       continue;
     }
 
-    cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
+    cw_recwriter_init(&writer, output, ascii, ',');
     for (i = 0; i <= max_field; i++) {
       if (fields[i]) {
-        (*field_data[i].f)(&buf, gameiter, visitors, home);
+        (*field_data[i].f)(&writer, gameiter, visitors, home);
       }
     }
 
     for (i = 0; i <= max_ext_field; i++) {
       if (ext_fields[i]) {
-        (*ext_field_data[i].f)(&buf, gameiter, visitors, home);
+        (*ext_field_data[i].f)(&writer, gameiter, visitors, home);
       }
     }
 
-    if (buf.truncated) {
-      fprintf(stderr, "Error: output buffer truncated for game %s, event %d\n", game->game_id,
-              gameiter->state->event_count + 1);
-      exit(1);
-    }
-
-    printf("%s", output_line);
-    printf("\n");
+    cw_output_printf(output, "\n");
 
     cw_gameiter_next(gameiter);
   }
@@ -1725,7 +1718,7 @@ void cwevent_process_game(CWGame *game, CWRoster *visitors, CWRoster *home)
   free(gameiter);
 }
 
-void (*cwtools_process_game)(CWGame *, CWRoster *, CWRoster *) = cwevent_process_game;
+void (*cwtools_process_game)(CWOutput *, CWGame *, CWRoster *, CWRoster *) = cwevent_process_game;
 
 void cwevent_print_help(void)
 {
@@ -1799,45 +1792,38 @@ void cwevent_print_welcome_message(char *argv0)
 
 void (*cwtools_print_welcome_message)(char *) = cwevent_print_welcome_message;
 
-void cwevent_initialize(void)
+void cwevent_initialize(CWOutput *output)
 {
   int i;
-  char output_line[4096];
-  CWBuffer buf;
+  CWRecordWriter writer;
 
   if (!ascii || !print_header) {
     return;
   }
 
-  cw_buffer_init(&buf, output_line, sizeof(output_line), ascii, ',');
+  cw_recwriter_init(&writer, output, ascii, ',');
   for (i = 0; i <= max_field; i++) {
     if (fields[i]) {
-      cw_buffer_emit(&buf, "\"%s\"", field_data[i].header);
+      cw_recwriter_emit(&writer, "\"%s\"", field_data[i].header);
     }
   }
 
   for (i = 0; i <= max_ext_field; i++) {
     if (ext_fields[i]) {
-      cw_buffer_emit(&buf, "\"%s\"", ext_field_data[i].header);
+      cw_recwriter_emit(&writer, "\"%s\"", ext_field_data[i].header);
     }
   }
 
-  if (buf.truncated) {
-    fprintf(stderr, "Error: output buffer truncated while generating header\n");
-    exit(1);
-  }
-
-  printf("%s", output_line);
-  printf("\n");
+  cw_output_printf(output, "\n");
 }
 
-void (*cwtools_initialize)(void) = cwevent_initialize;
+void (*cwtools_initialize)(CWOutput *) = cwevent_initialize;
 
-void cwevent_cleanup(void)
+void cwevent_cleanup(CWOutput *output)
 {
 }
 
-void (*cwtools_cleanup)(void) = cwevent_cleanup;
+void (*cwtools_cleanup)(CWOutput *) = cwevent_cleanup;
 
 extern char year[5];
 extern char first_date[5];
