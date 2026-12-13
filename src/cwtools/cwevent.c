@@ -59,29 +59,6 @@ char program_name[20] = "cwevent";
 int print_header = 0;
 
 /*************************************************************************
- * Utility functions (in some cases, candidates for refactor to cwlib)
- *************************************************************************/
-
-/* Compute the number of runs scored after this play in half inning */
-int cwevent_future_runs(CWGameIterator *orig_gameiter)
-{
-  int runs = 0;
-  CWGameIterator *gameiter = cw_gameiter_copy(orig_gameiter);
-  cw_gameiter_next(gameiter);
-  while (gameiter->event != NULL && gameiter->state->inning == orig_gameiter->state->inning &&
-         gameiter->state->batting_team == orig_gameiter->state->batting_team) {
-    if (!cw_event_is_no_play(gameiter->event->event_text)) {
-      runs += cw_event_runs_on_play(gameiter->event_data);
-    }
-    cw_gameiter_next(gameiter);
-  }
-
-  cw_gameiter_cleanup(gameiter);
-  free(gameiter);
-  return runs;
-}
-
-/*************************************************************************
  * Functions to output fields
  *************************************************************************/
 
@@ -1056,29 +1033,7 @@ DECLARE_FIELDFUNC(cwevent_start_pa_flag)
 /* Extended Field 12 */
 DECLARE_FIELDFUNC(cwevent_truncated_pa_flag)
 {
-  CWGameIterator *gi;
-
-  if (cw_event_is_batter(gameiter->event_data)) {
-    return cw_recwriter_emit_flag(writer, 0);
-  }
-
-  gi = cw_gameiter_copy(gameiter);
-  cw_gameiter_next(gi);
-  while (gi->event != NULL && gi->state->inning == gameiter->state->inning &&
-         gi->state->batting_team == gameiter->state->batting_team) {
-    if (!cw_event_is_no_play(gi->event->event_text)) {
-      if (cw_event_is_batter(gi->event_data)) {
-        cw_gameiter_cleanup(gi);
-        free(gi);
-        return cw_recwriter_emit_flag(writer, 0);
-      }
-    }
-    cw_gameiter_next(gi);
-  }
-
-  cw_gameiter_cleanup(gi);
-  free(gi);
-  return cw_recwriter_emit_flag(writer, 1);
+  return cw_recwriter_emit_flag(writer, cw_gameiter_truncated_pa(gameiter));
 }
 
 /* Extended Field 13 */
@@ -1492,7 +1447,7 @@ DECLARE_FIELDFUNC(cwevent_runner3_fate)
 /* Extended Field 55 */
 DECLARE_FIELDFUNC(cwevent_inning_future_runs)
 {
-  return cw_recwriter_emit_int(writer, cwevent_future_runs(gameiter), 2);
+  return cw_recwriter_emit_int(writer, cw_gameiter_future_runs(gameiter), 2);
 }
 
 /* Extended Field 56 */

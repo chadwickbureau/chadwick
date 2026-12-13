@@ -158,6 +158,10 @@ typedef struct cw_gameiter_struct {
   /* The pitches of the latest event in the current plate appearance that
    * has any, or NULL if none does (see cw_gameiter_event_pitches) */
   char *pa_pitches;
+  /* Number of events stepped over since the start of the game */
+  int event_index;
+  /* What follows each event to the end of its half-inning, built on demand */
+  struct cw_lookahead_struct *lookahead;
 } CWGameIterator;
 
 /*
@@ -208,6 +212,17 @@ char *cw_gameiter_event_pitches(CWGameIterator *gameiter);
  * Compute the eventual "fate" of the runner on 'base'
  */
 int cw_gameiter_runner_fate(CWGameIterator *gameiter, int base);
+
+/*
+ * The number of runs scored in the half-inning after the current event
+ */
+int cw_gameiter_future_runs(CWGameIterator *gameiter);
+
+/*
+ * Nonzero if the current event is not a batter event and no batter event
+ * follows it in the half-inning
+ */
+int cw_gameiter_truncated_pa(CWGameIterator *gameiter);
 
 /*
  * Check the current event, after it is parsed and before it is applied,

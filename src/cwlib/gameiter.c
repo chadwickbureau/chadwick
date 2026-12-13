@@ -783,12 +783,27 @@ static void cw_gameiter_lineup_setup(CWGameIterator *gameiter)
   }
 }
 
+typedef struct cw_lookahead_entry_struct {
+  int np, is_batter, runs, advance[4];
+  int fate[4], future_runs, batter_follows;
+} CWLookaheadEntry;
+
+/* The events from 'first' to the end of a half-inning */
+typedef struct cw_lookahead_struct {
+  int first, count, capacity;
+  CWLookaheadEntry *entries;
+} CWLookahead;
+
 void cw_gameiter_reset(CWGameIterator *gameiter)
 {
   char *date = cw_game_info_lookup(gameiter->game, "date");
 
   gameiter->event = gameiter->game->first_event;
   gameiter->pa_pitches = NULL;
+  gameiter->event_index = 0;
+  if (gameiter->lookahead != NULL) {
+    gameiter->lookahead->count = 0;
+  }
 
   cw_gamestate_cleanup(gameiter->state);
   cw_gamestate_initialize(gameiter->state);
@@ -828,6 +843,7 @@ CWGameIterator *cw_gameiter_create(CWGame *game)
 
   gameiter->event_data = (CWEventData *) malloc(sizeof(CWEventData));
   gameiter->state = (CWGameState *) malloc(sizeof(CWGameState));
+  gameiter->lookahead = NULL;
 
   /* Initialize before reset, since initialization checks for cleanup */
   cw_gamestate_initialize(gameiter->state);
@@ -851,6 +867,8 @@ CWGameIterator *cw_gameiter_copy(CWGameIterator *orig_gameiter)
   gameiter->problems = 0;
   gameiter->state = cw_gamestate_copy(orig_gameiter->state);
   gameiter->pa_pitches = orig_gameiter->pa_pitches;
+  gameiter->event_index = orig_gameiter->event_index;
+  gameiter->lookahead = NULL;
 
   return gameiter;
 }
@@ -860,6 +878,10 @@ void cw_gameiter_cleanup(CWGameIterator *gameiter)
   cw_gamestate_cleanup(gameiter->state);
   XFREE(gameiter->state)
   XFREE(gameiter->event_data)
+  if (gameiter->lookahead != NULL) {
+    XFREE(gameiter->lookahead->entries)
+    XFREE(gameiter->lookahead)
+  }
 }
 
 static void cw_gameiter_process_subs(CWGameIterator *gameiter)
@@ -938,6 +960,7 @@ void cw_gameiter_next(CWGameIterator *gameiter)
    * event text alone.  The remaining code handles those cases.
    */
   gameiter->event = gameiter->event->next;
+  gameiter->event_index++;
 
   if (gameiter->event != NULL &&
       (gameiter->state->inning != gameiter->event->inning ||
@@ -1009,30 +1032,109 @@ void cw_gameiter_next(CWGameIterator *gameiter)
   }
 }
 
-/* Compute the eventual "fate" of the runner on 'base' */
-int cw_gameiter_runner_fate(CWGameIterator *orig_gameiter, int base)
+static void cw_gameiter_lookahead_grow(CWLookahead *lookahead)
 {
-  CWGameIterator *gameiter;
-  if (!cw_event_is_no_play(orig_gameiter->event->event_text)) {
-    if (orig_gameiter->event_data->advance[base] == 0 ||
-        orig_gameiter->event_data->advance[base] >= 4) {
-      return orig_gameiter->event_data->advance[base];
-    }
-    base = orig_gameiter->event_data->advance[base];
+  int capacity = (lookahead->capacity > 0) ? 2 * lookahead->capacity : 32;
+  CWLookaheadEntry *entries =
+    (CWLookaheadEntry *) realloc(lookahead->entries, (size_t) capacity * sizeof(CWLookaheadEntry));
+
+  if (entries == NULL) {
+    fprintf(stderr, "Error: could not allocate memory for look-ahead\n");
+    exit(1);
   }
-  gameiter = cw_gameiter_copy(orig_gameiter);
-  cw_gameiter_next(gameiter);
-  while (gameiter->event != NULL && gameiter->state->inning == orig_gameiter->state->inning &&
-         gameiter->state->batting_team == orig_gameiter->state->batting_team) {
-    if (!cw_event_is_no_play(gameiter->event->event_text)) {
-      base = gameiter->event_data->advance[base];
-      if (base < 1 || base > 3) {
-        break;
-      }
+  lookahead->entries = entries;
+  lookahead->capacity = capacity;
+}
+
+/* Step a copy of the iterator to the end of the half-inning, recording each event */
+static void cw_gameiter_lookahead_record(CWGameIterator *orig_gameiter, CWLookahead *lookahead)
+{
+  CWGameIterator *gameiter = cw_gameiter_copy(orig_gameiter);
+  CWLookaheadEntry *entry;
+  int base;
+
+  lookahead->first = orig_gameiter->event_index;
+  lookahead->count = 0;
+  do {
+    if (lookahead->count == lookahead->capacity) {
+      cw_gameiter_lookahead_grow(lookahead);
+    }
+    entry = &lookahead->entries[lookahead->count++];
+    entry->np = cw_event_is_no_play(gameiter->event->event_text);
+    entry->is_batter = cw_event_is_batter(gameiter->event_data);
+    entry->runs = entry->np ? 0 : cw_event_runs_on_play(gameiter->event_data);
+    for (base = 0; base <= 3; base++) {
+      entry->advance[base] = gameiter->event_data->advance[base];
     }
     cw_gameiter_next(gameiter);
-  }
+  } while (gameiter->event != NULL && gameiter->state->inning == orig_gameiter->state->inning &&
+           gameiter->state->batting_team == orig_gameiter->state->batting_team);
   cw_gameiter_cleanup(gameiter);
   free(gameiter);
-  return base;
+}
+
+/* Fill in each event's look-ahead from the end of the half-inning backward */
+static void cw_gameiter_lookahead_fill(CWLookahead *lookahead)
+{
+  int i, base, dest;
+
+  for (i = lookahead->count - 1; i >= 0; i--) {
+    CWLookaheadEntry *entry = &lookahead->entries[i];
+    CWLookaheadEntry *next = (i + 1 < lookahead->count) ? &lookahead->entries[i + 1] : NULL;
+
+    for (base = 0; base <= 3; base++) {
+      dest = entry->np ? base : entry->advance[base];
+      if (!entry->np && (dest < 1 || dest > 3)) {
+        entry->fate[base] = dest;
+      }
+      else {
+        entry->fate[base] = (next != NULL) ? next->fate[dest] : dest;
+      }
+    }
+    entry->future_runs = (next != NULL) ? next->future_runs + next->runs : 0;
+    entry->batter_follows =
+      (next != NULL) && ((!next->np && next->is_batter) || next->batter_follows);
+  }
+}
+
+static CWLookaheadEntry *cw_gameiter_lookahead(CWGameIterator *gameiter)
+{
+  CWLookahead *lookahead = gameiter->lookahead;
+
+  if (lookahead == NULL) {
+    lookahead = (CWLookahead *) malloc(sizeof(CWLookahead));
+    lookahead->count = 0;
+    lookahead->capacity = 0;
+    lookahead->entries = NULL;
+    gameiter->lookahead = lookahead;
+  }
+  if (lookahead->count == 0 || gameiter->event_index < lookahead->first ||
+      gameiter->event_index >= lookahead->first + lookahead->count) {
+    cw_gameiter_lookahead_record(gameiter, lookahead);
+    cw_gameiter_lookahead_fill(lookahead);
+  }
+  return &lookahead->entries[gameiter->event_index - lookahead->first];
+}
+
+int cw_gameiter_runner_fate(CWGameIterator *gameiter, int base)
+{
+  int dest = gameiter->event_data->advance[base];
+
+  if (!cw_event_is_no_play(gameiter->event->event_text) && (dest == 0 || dest >= 4)) {
+    return dest;
+  }
+  return cw_gameiter_lookahead(gameiter)->fate[base];
+}
+
+int cw_gameiter_future_runs(CWGameIterator *gameiter)
+{
+  return cw_gameiter_lookahead(gameiter)->future_runs;
+}
+
+int cw_gameiter_truncated_pa(CWGameIterator *gameiter)
+{
+  if (cw_event_is_batter(gameiter->event_data)) {
+    return 0;
+  }
+  return !cw_gameiter_lookahead(gameiter)->batter_follows;
 }
