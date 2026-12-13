@@ -218,7 +218,12 @@ void cwtools_iterate_games(CWOutput *output, CWScorebook *scorebook, CWLeague *l
     (*cwtools_process_game)(output, game,
                             cw_league_roster_find(league, cw_game_info_lookup(game, "visteam")),
                             cw_league_roster_find(league, cw_game_info_lookup(game, "hometeam")));
-    cw_output_write(output, stdout);
+    if (game->failure != NULL) {
+      fprintf(stderr, "ERROR: In %s, %s; omitting this game.\n", game->game_id, game->failure);
+    }
+    else {
+      cw_output_write(output, stdout);
+    }
     cw_output_clear(output);
   }
 }

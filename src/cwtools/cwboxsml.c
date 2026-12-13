@@ -281,7 +281,7 @@ static void cwbox_team_stats_baseball(XMLNode *parent, CWGame *game, CWBoxscore 
   XMLNode *statsNode = NULL, *node = NULL;
   int slot, pos;
   CWBoxPlayer *player;
-  CWBoxPitcher *pitcher;
+  CWBoxPitcher *pitcher, *starter;
 
   int pa = 0, ab = 0, r = 0, h = 0, b2 = 0, b3 = 0, hr = 0, hrslam = 0, bi = 0;
   int bb = 0, ibb = 0, so = 0, gdp = 0, hp = 0, sh = 0, sf = 0;
@@ -425,11 +425,12 @@ static void cwbox_team_stats_baseball(XMLNode *parent, CWGame *game, CWBoxscore 
     xml_node_attribute_int(node, "number-of-strikes", strikes);
   }
 
-  if (cw_box_get_starting_pitcher(boxscore, t)->next == NULL) {
+  starter = cw_box_get_starting_pitcher(boxscore, t);
+  if (starter != NULL && starter->next == NULL) {
     xml_node_attribute_int(node, "games-complete", 1);
     xml_node_attribute_int(node, "games-finished", 0);
   }
-  else {
+  else if (starter != NULL) {
     xml_node_attribute_int(node, "games-complete", 0);
     xml_node_attribute_int(node, "games-finished", 1);
   }
@@ -1237,14 +1238,6 @@ static void cwbox_actions(XMLNode *parent, CWGame *game, CWBoxscore *boxscore, C
 
   while (gameiter->event != NULL) {
     CWAppearance *sub = gameiter->event->first_sub;
-
-    if (!gameiter->parse_ok) {
-      fprintf(stderr, "Parse error in game %s at event %d:\n", game->game_id,
-              gameiter->state->event_count + 1);
-      fprintf(stderr, "Invalid play string \"%s\" (%s batting)\n", gameiter->event->event_text,
-              gameiter->event->batter);
-      exit(1);
-    }
 
     if (strcmp(gameiter->event->event_text, "NP") != 0) {
       cwbox_action_baseball_play(node, gameiter, visitors, home, seq++);

@@ -162,6 +162,8 @@ typedef struct {
   char *token;
   /* Nonzero once a fixed-size list of the event overflowed */
   int overflow;
+  /* Nonzero once any part of the event failed to parse */
+  int invalid;
 } CWParserState;
 
 /*
@@ -203,6 +205,7 @@ static void cw_parse_initialize(CWParserState *state, const char *input)
   }
 
   state->overflow = 0;
+  state->invalid = 0;
   state->token = state->inputString + write_pos + 1;
   state->token[0] = '\0';
 
@@ -251,6 +254,7 @@ static char cw_parse_peek(CWParserState *state)
  */
 static int cw_parse_invalid(CWParserState *state)
 {
+  state->invalid = 1;
   return 0;
 }
 
@@ -2193,7 +2197,7 @@ int cw_parse_event(char *text, CWEventData *event)
     cw_parse_nextsym(&state);
   }
 
-  if (state.sym != '\0' || state.overflow) {
+  if (state.sym != '\0' || state.overflow || state.invalid) {
     cw_parse_invalid(&state);
     cw_parse_cleanup(&state);
     return 0;

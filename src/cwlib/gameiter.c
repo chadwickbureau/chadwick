@@ -756,6 +756,10 @@ static void cw_gameiter_lineup_setup(CWGameIterator *gameiter)
   CWAppearance *starter = gameiter->game->first_starter;
 
   while (starter != NULL) {
+    if (!cw_gameiter_check_appearance(gameiter, starter, DWARE_POS_DH)) {
+      starter = starter->next;
+      continue;
+    }
     gameiter->state->lineups[starter->slot][starter->team].player_id =
       (char *) malloc(sizeof(char) * (strlen(starter->player_id) + 1));
     strcpy(gameiter->state->lineups[starter->slot][starter->team].player_id, starter->player_id);
@@ -766,12 +770,12 @@ static void cw_gameiter_lineup_setup(CWGameIterator *gameiter)
 
     gameiter->state->lineups[starter->slot][starter->team].position = starter->pos;
 
-    if (starter->pos <= 9) {
+    if (starter->pos <= DWARE_POS_MAX) {
       gameiter->state->fielders[starter->pos][starter->team] =
         (char *) malloc(sizeof(char) * (strlen(starter->player_id) + 1));
       strcpy(gameiter->state->fielders[starter->pos][starter->team], starter->player_id);
     }
-    else if (starter->pos == 10) {
+    else if (starter->pos == DWARE_POS_DH) {
       gameiter->state->dh_slot[starter->team] = starter->slot;
     }
 
@@ -805,6 +809,7 @@ void cw_gameiter_reset(CWGameIterator *gameiter)
       gameiter->state->batter_hand = gameiter->event->batter_hand;
       gameiter->state->pitcher_hand = gameiter->event->pitcher_hand;
       gameiter->parse_ok = cw_parse_event(gameiter->event->event_text, gameiter->event_data);
+      cw_gameiter_check_event(gameiter);
     }
     else {
       /* There are some very rare instances with an NP as the first play */
@@ -817,6 +822,9 @@ CWGameIterator *cw_gameiter_create(CWGame *game)
 {
   CWGameIterator *gameiter = (CWGameIterator *) malloc(sizeof(CWGameIterator));
   gameiter->game = game;
+  gameiter->checks = !game->checked;
+  gameiter->problems = 0;
+  game->checked = 1;
 
   gameiter->event_data = (CWEventData *) malloc(sizeof(CWEventData));
   gameiter->state = (CWGameState *) malloc(sizeof(CWGameState));
@@ -839,6 +847,8 @@ CWGameIterator *cw_gameiter_copy(CWGameIterator *orig_gameiter)
   cw_event_data_copy(gameiter->event_data, orig_gameiter->event_data);
 
   gameiter->parse_ok = orig_gameiter->parse_ok;
+  gameiter->checks = 0;
+  gameiter->problems = 0;
   gameiter->state = cw_gamestate_copy(orig_gameiter->state);
   gameiter->pa_pitches = orig_gameiter->pa_pitches;
 
@@ -857,8 +867,10 @@ static void cw_gameiter_process_subs(CWGameIterator *gameiter)
   CWAppearance *sub = gameiter->event->first_sub;
 
   while (sub != NULL) {
-    cw_gamestate_substitute(gameiter->state, gameiter->event->batter, gameiter->event->count,
-                            sub->player_id, sub->name, sub->team, sub->slot, sub->pos);
+    if (cw_gameiter_check_appearance(gameiter, sub, DWARE_POS_PR)) {
+      cw_gamestate_substitute(gameiter->state, gameiter->event->batter, gameiter->event->count,
+                              sub->player_id, sub->name, sub->team, sub->slot, sub->pos);
+    }
     sub = sub->next;
   }
 }
@@ -984,16 +996,7 @@ void cw_gameiter_next(CWGameIterator *gameiter)
       }
     }
 
-    for (i = DWARE_BASE_BATTER; i <= DWARE_BASE_THIRD; i++) {
-      /* New convention from 2020: Automatic runners who score
-       * are reported as scoring code 7
-       */
-      /* if (gameiter->event_data->advance[i] >= 4 &&
-          gameiter->state->runners[i].is_auto) {
-        gameiter->event_data->advance[i] = 7;
-      }
-      */
-    }
+    cw_gameiter_check_event(gameiter);
   }
   if (gameiter->state->is_new_pa) {
     gameiter->pa_pitches = NULL;
