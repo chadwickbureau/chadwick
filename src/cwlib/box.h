@@ -36,7 +36,7 @@ typedef struct cw_box_batting_struct {
 } CWBoxBatting;
 
 typedef struct cw_box_fielding_struct {
-  int g, outs, bip, bf, po, a, e, dp, tp, pb, xi;
+  int g, gs, outs, bip, bf, po, a, e, dp, tp, pb, xi;
 } CWBoxFielding;
 
 /*

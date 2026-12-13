@@ -76,6 +76,7 @@ static CWBoxFielding *cw_box_fielding_create(void)
 {
   CWBoxFielding *fielding = (CWBoxFielding *) malloc(sizeof(CWBoxFielding));
   fielding->g = 0;
+  fielding->gs = 0;
   fielding->outs = 0;
   fielding->bip = 0;
   fielding->bf = 0;
@@ -307,7 +308,6 @@ static void cw_box_enter_starters(CWBoxscore *boxscore, CWGame *game)
       if (app->pos == 1) {
         boxscore->pitchers[t] = cw_box_pitcher_create(app->player_id, app->name);
         boxscore->pitchers[t]->player = boxscore->slots[i][t];
-        boxscore->pitchers[t]->pitching->gs = 1;
       }
     }
   }
@@ -1120,11 +1120,32 @@ static void cw_box_fielder_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 }
 
 /*
+ * Credit a game started to each player in the field for the team
+ * 'team' at the current event.
+ */
+static void cw_box_credit_starters(CWBoxscore *boxscore, CWGameIterator *gameiter, int team)
+{
+  int pos;
+
+  if (boxscore->pitchers[team] != NULL) {
+    boxscore->pitchers[team]->pitching->gs = 1;
+  }
+  for (pos = 1; pos <= 9; pos++) {
+    CWBoxPlayer *player =
+      cw_box_find_current_player(boxscore, gameiter->state->fielders[pos][team], 0);
+    if (player != NULL && player->fielding[pos] != NULL) {
+      player->fielding[pos]->gs = 1;
+    }
+  }
+}
+
+/*
  * Iterate through the game, building the boxscore
  */
 static void cw_box_iterate_game(CWBoxscore *boxscore, CWGame *game)
 {
-  int t, lead_change = 0;
+  int t, defense, action, lead_change = 0, fielded[2] = {0, 0};
+  char *pitches;
   CWGameIterator *gameiter = cw_gameiter_create(game);
 
   while (gameiter->event != NULL) {
@@ -1133,6 +1154,16 @@ static void cw_box_iterate_game(CWBoxscore *boxscore, CWGame *game)
     }
 
     cw_box_pitch_stats(boxscore, gameiter);
+    /* Games started go to the players in the field at the team's first
+     * action: a play, or anything but a '.' in the pitches. */
+    defense = 1 - gameiter->state->batting_team;
+    pitches = cw_gameiter_event_pitches(gameiter);
+    action =
+      strcmp(gameiter->event->event_text, "NP") != 0 || pitches[strspn(pitches, ".")] != '\0';
+    if (action && !fielded[defense]) {
+      cw_box_credit_starters(boxscore, gameiter, defense);
+      fielded[defense] = 1;
+    }
     if (strcmp(gameiter->event->event_text, "NP") != 0) {
       if (boxscore->pitchers[1 - gameiter->state->batting_team] != NULL) {
         boxscore->pitchers[1 - gameiter->state->batting_team]->pitching->g = 1;
@@ -1589,6 +1620,9 @@ int cw_box_process_boxscore_file(CWBoxscore *boxscore, CWGame *game)
         player->fielding[pos] = cw_box_fielding_create();
       }
       player->fielding[pos]->g = 1;
+      if (pos == player->start_position) {
+        player->fielding[pos]->gs = 1;
+      }
       player->fielding[pos]->outs = cw_data_get_item_int(stat, 5);
       player->fielding[pos]->po = cw_data_get_item_int(stat, 6);
       player->fielding[pos]->a = cw_data_get_item_int(stat, 7);
