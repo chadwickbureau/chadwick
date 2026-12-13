@@ -99,6 +99,7 @@ typedef struct cw_parsed_event_struct {
   int sh_flag, sf_flag, dp_flag, gdp_flag, tp_flag;
   int wp_flag, pb_flag, foul_flag, bunt_flag, force_flag;
   int sb_flag[4], cs_flag[4], po_flag[4];
+  int cs_base[4], pocs_flag[4];
   int fielded_by;
   /* touches lists players in the order fielding credits are assigned;
    * intended for listing players involved in DP or TP */

@@ -861,24 +861,27 @@ static void cw_box_batter_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
 {
   int base;
+  char *runner;
   CWBoxPlayer *player, *catcher;
   CWBoxPitcher *pitcher;
 
-  for (base = 1; base <= 3; base++) {
-    if (!cw_gamestate_base_occupied(gameiter->state, base)) {
+  /* Special case: the batter is a runner here only if he is caught stealing */
+  for (base = 0; base <= 3; base++) {
+    if ((base == 0) ? !gameiter->event_data->cs_flag[0]
+                    : !cw_gamestate_base_occupied(gameiter->state, base)) {
       continue;
     }
+    runner = (base == 0) ? gameiter->event->batter : gameiter->state->runners[base].runner;
 
-    player = cw_box_find_current_player(boxscore, gameiter->state->runners[base].runner, 1);
+    player = cw_box_find_current_player(boxscore, runner, 1);
     if (player == NULL) {
-      cw_box_warn_play(gameiter, "statistics", "no entry for runner '%s'",
-                       gameiter->state->runners[base].runner);
+      cw_box_warn_play(gameiter, "statistics", "no entry for runner '%s'", runner);
       return;
     }
 
     pitcher = cw_box_find_pitcher(
       boxscore, cw_gamestate_responsible_pitcher(gameiter->state, gameiter->event_data, base));
-    if (pitcher == NULL) {
+    if (base > 0 && pitcher == NULL) {
       cw_box_warn_play(gameiter, "statistics", "no entry for responsible pitcher '%s' for base %d",
                        gameiter->state->runners[base].pitcher, base);
       return;
@@ -895,7 +898,7 @@ static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
       return;
     }
 
-    if (gameiter->event_data->advance[base] >= 4) {
+    if (base > 0 && gameiter->event_data->advance[base] >= 4) {
       CWBoxPitcher *current = boxscore->pitchers[1 - gameiter->state->batting_team];
       player->batting->r++;
       pitcher->pitching->r++;
@@ -929,9 +932,10 @@ static void cw_box_runner_stats(CWBoxscore *boxscore, CWGameIterator *gameiter)
       CWBoxEvent *event = cw_box_add_event(&(boxscore->cs_list), gameiter->state->inning,
                                            gameiter->state->batting_team, 3, player->player_id,
                                            pitcher->player_id, catcher->player_id);
-      event->runners = base;
+      /* 'runners' is the base the runner was stealing from */
+      event->runners = gameiter->event_data->cs_base[base] - 1;
       player->batting->cs++;
-      if (gameiter->event_data->po_flag[base]) {
+      if (gameiter->event_data->pocs_flag[base]) {
         event->pickoff = (gameiter->event_data->play[base][0] - '0');
       }
       else {

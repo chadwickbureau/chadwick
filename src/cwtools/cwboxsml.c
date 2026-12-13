@@ -554,6 +554,24 @@ static void cwbox_officials(XMLNode *parent, CWGame *game)
 }
 
 /*
+ * The play type of the caught stealing of the runner who started the play
+ * at 'base', by the base he was caught stealing and whether it was a pickoff.
+ */
+static char *cwbox_sml_caught_stealing_type(CWEventData *event_data, int base)
+{
+  int pickoff = event_data->pocs_flag[base];
+
+  switch (event_data->cs_base[base]) {
+  case 2:
+    return (pickoff) ? "pickoff-caught-stealing-2b" : "caught-stealing-2b";
+  case 3:
+    return (pickoff) ? "pickoff-caught-stealing-3b" : "caught-stealing-3b";
+  default:
+    return (pickoff) ? "pickoff-caught-stealing-home" : "caught-stealing-home";
+  }
+}
+
+/*
  * NOTE: This is not yet part of the formal SportsML standard.
  * For now, these imitate MLBAM codes, except using SportsML-style
  * dashes in between words, instead of MLBAM's underscores.
@@ -627,54 +645,30 @@ static char *cwbox_sml_get_play_type(CWGameIterator *gameiter)
       return "cs-double-play";
     }
     else if (gameiter->event_data->cs_flag[1]) {
-      if (gameiter->event_data->po_flag[1]) {
-        return "pickoff-caught-stealing-2b";
-      }
-      else {
-        return "caught-stealing-2b";
-      }
+      return cwbox_sml_caught_stealing_type(gameiter->event_data, 1);
     }
     else if (gameiter->event_data->cs_flag[2]) {
-      if (gameiter->event_data->po_flag[2]) {
-        return "pickoff-caught-stealing-3b";
-      }
-      else {
-        return "caught-stealing-3b";
-      }
+      return cwbox_sml_caught_stealing_type(gameiter->event_data, 2);
     }
     else {
-      if (gameiter->event_data->po_flag[3]) {
-        return "pickoff-caught-stealing-home";
-      }
-      else {
-        return "caught-stealing-home";
-      }
+      return cwbox_sml_caught_stealing_type(gameiter->event_data, 3);
     }
     /* Note: CW_EVENT_PICKOFFERROR no longer used by Retrosheet */
   case CW_EVENT_PICKOFF:
     if (gameiter->event_data->po_flag[1]) {
-      if (gameiter->event_data->cs_flag[1]) {
-        return "pickoff-caught-stealing-2b";
-      }
-      else {
-        return "pickoff-1b";
-      }
+      return (gameiter->event_data->pocs_flag[1])
+               ? cwbox_sml_caught_stealing_type(gameiter->event_data, 1)
+               : "pickoff-1b";
     }
     else if (gameiter->event_data->po_flag[2]) {
-      if (gameiter->event_data->cs_flag[2]) {
-        return "pickoff-caught-stealing-3b";
-      }
-      else {
-        return "pickoff-2b";
-      }
+      return (gameiter->event_data->pocs_flag[2])
+               ? cwbox_sml_caught_stealing_type(gameiter->event_data, 2)
+               : "pickoff-2b";
     }
     else {
-      if (gameiter->event_data->cs_flag[3]) {
-        return "pickoff-caught-stealing-home";
-      }
-      else {
-        return "pickoff-3b";
-      }
+      return (gameiter->event_data->pocs_flag[3])
+               ? cwbox_sml_caught_stealing_type(gameiter->event_data, 3)
+               : "pickoff-3b";
     }
   case CW_EVENT_WILDPITCH:
     return "wild-pitch";
